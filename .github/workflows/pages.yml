@@ -24,17 +24,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: app/package-lock.json
+          cache-dependency-path: |
+            app/package-lock.json
+            verification/cubing-basic-view/package-lock.json
       - name: Configure Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
       - name: Install dependencies
         run: npm ci --prefix app
+      - name: Install verification dependencies
+        run: npm ci --prefix verification/cubing-basic-view
       - name: Verify data layer
         run: npm run check:data --prefix app
       - name: Build for Pages subpath
@@ -48,9 +52,9 @@ jobs:
           fi
           VITE_BASE_PATH="$base_path" npm run build --prefix app
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: app/dist
       - name: Deploy to Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
