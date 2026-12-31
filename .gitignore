@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.vite/
+*.log
+cube-algorithm-backup-*.json
+cube-algorithm-list-*.txt
+.env
+.env.*
+.DS_Store
+Thumbs.db

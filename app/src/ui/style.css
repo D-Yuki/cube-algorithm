@@ -1,0 +1,1039 @@
+:root {
+  --c-bg: #fff;
+  --c-fg: #000;
+  --c-sub: #555;
+  --c-line: #000;
+  --c-line-soft: #bbb;
+  --c-press: #e6e6e6;
+  --fs-base: 14px;
+  --fs-small: 12px;
+  --fs-title: 16px;
+  --space: 8px;
+  --tap: 44px; /* 入力欄・手順名リンク・拡大編集マスなど、ボタン以外の操作対象の最小高 */
+  --btn-h: 26px; /* 通常ボタンの表示高さ（STEP 4-10） */
+  --hit-ext: 3px; /* ボタンのタップ領域を上下に広げる量（表示は変えない） */
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--c-bg);
+  color: var(--c-fg);
+  font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  font-size: var(--fs-base);
+  line-height: 1.5;
+  overflow-x: hidden;
+  overflow-wrap: anywhere;
+}
+
+#app {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 0 calc(var(--space) + env(safe-area-inset-right)) var(--space) calc(var(--space) + env(safe-area-inset-left));
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space);
+  min-height: calc(var(--btn-h) + 8px);
+  border-bottom: 2px solid var(--c-line);
+}
+
+.app-name {
+  flex: 1;
+  min-width: 0;
+  color: var(--c-fg);
+  font-size: var(--fs-title);
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+
+.btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--tap);
+  min-height: var(--btn-h);
+  padding: 0 calc(var(--space) * 1.5);
+  line-height: 1.2;
+  border: 1px solid var(--c-line);
+  border-radius: 4px;
+  background: var(--c-bg);
+  color: var(--c-fg);
+  font: inherit;
+  font-size: var(--fs-small);
+  text-decoration: none;
+  touch-action: manipulation;
+}
+
+/* 見た目は26px程度のまま、タップ領域だけを上下に広げる。左右は広げない。密集箇所は --hit-ext を小さくして隣と重ならないようにする */
+.btn::after {
+  content: "";
+  position: absolute;
+  top: calc(var(--hit-ext) * -1);
+  right: 0;
+  bottom: calc(var(--hit-ext) * -1);
+  left: 0;
+}
+
+.kbd,
+.palette,
+.zoom-tabs,
+.play-controls,
+.play-speeds,
+.play-options {
+  --hit-ext: 2px;
+}
+
+.btn:active {
+  background: var(--c-press);
+}
+
+.btn:focus-visible,
+.app-name:focus-visible {
+  outline: 2px solid var(--c-fg);
+  outline-offset: 2px;
+}
+
+.app-back,
+.app-settings {
+  flex: none;
+}
+
+.app-header [hidden] {
+  display: none;
+}
+
+.screen-title {
+  margin: var(--space) 0;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--c-line-soft);
+  font-size: var(--fs-title);
+  font-weight: 700;
+}
+
+.screen {
+  display: block;
+}
+
+.note {
+  margin: 0 0 var(--space);
+  color: var(--c-sub);
+  font-size: var(--fs-small);
+}
+
+.temp-nav {
+  margin-top: calc(var(--space) * 2);
+  padding: var(--space);
+  border: 1px dashed var(--c-line-soft);
+}
+
+.temp-nav-title {
+  margin: 0 0 var(--space);
+  color: var(--c-sub);
+  font-size: var(--fs-small);
+}
+
+.temp-nav-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space);
+}
+
+/* ホーム・グループ一覧（STEP 4-2） */
+.section-title {
+  margin: 0 0 var(--space);
+  font-size: var(--fs-base);
+  font-weight: 700;
+}
+
+.controls {
+  display: flex;
+  gap: var(--space);
+  margin-bottom: var(--space);
+}
+
+.btn:disabled {
+  border-color: var(--c-line-soft);
+  color: var(--c-line-soft);
+}
+
+.btn-wide {
+  display: flex;
+  width: 100%;
+  margin-top: var(--space);
+}
+
+.group-list {
+  margin: 0 0 var(--space);
+  padding: 0;
+  border-top: 1px solid var(--c-line);
+  list-style: none;
+}
+
+.group-row {
+  padding: 0;
+  border-bottom: 1px solid var(--c-line-soft);
+}
+
+.group-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space);
+}
+
+.group-link {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 2px 0;
+  color: var(--c-fg);
+  text-decoration: none;
+}
+
+.group-name {
+  font-weight: 700;
+}
+
+.group-count {
+  color: var(--c-sub);
+  font-size: var(--fs-small);
+}
+
+.group-line .btn {
+  flex: none;
+}
+
+.drag-handle {
+  position: relative;
+  width: 32px;
+  min-width: 32px;
+  min-height: 26px;
+  height: 26px;
+  padding: 0;
+  touch-action: none;
+  user-select: none;
+  font-size: 17px;
+  cursor: grab;
+}
+
+.drag-handle::after {
+  content: "";
+  position: absolute;
+  top: -9px;
+  right: 0;
+  bottom: -9px;
+  left: 0;
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+}
+
+.drag-placeholder {
+  box-sizing: border-box;
+  border: 1px dashed #555;
+  background: #f3f3f3;
+  list-style: none;
+}
+
+.dragging-row {
+  border: 1px solid var(--c-line) !important;
+  background: var(--c-bg) !important;
+  box-shadow: 0 3px 10px rgb(0 0 0 / 18%);
+  opacity: 0.96;
+}
+
+.drag-active {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.drag-selecting,
+.drag-selecting * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+.list-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--tap);
+  border-bottom: 1px solid var(--c-line);
+  color: var(--c-fg);
+  text-decoration: none;
+}
+
+.inline-form,
+.confirm {
+  margin: 0 0 var(--space);
+  padding: var(--space);
+  border: 1px solid var(--c-line);
+}
+
+.form-label {
+  display: block;
+  margin-bottom: var(--space);
+  font-size: var(--fs-small);
+}
+
+.text-input {
+  display: block;
+  width: 100%;
+  min-height: var(--tap);
+  margin-top: 2px;
+  padding: 0 var(--space);
+  border: 1px solid var(--c-line);
+  border-radius: 4px;
+  font: inherit;
+  /* 16px未満だとスマホブラウザで入力時に自動拡大されることがあるため */
+  font-size: 16px;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space);
+  margin: 0 0 var(--space);
+}
+
+.form-error {
+  margin: 0 0 var(--space);
+  font-size: var(--fs-small);
+  font-weight: 700;
+}
+
+.confirm-text {
+  margin: 0 0 var(--space);
+}
+
+.empty {
+  margin: var(--space) 0;
+  padding: var(--space);
+  border: 1px dashed var(--c-line-soft);
+  color: var(--c-sub);
+}
+
+/* 手順一覧（STEP 4-3） */
+.summary {
+  margin: 0 0 var(--space);
+  font-weight: 700;
+}
+
+.sort-bar {
+  display: flex;
+  gap: var(--space);
+  margin-bottom: var(--space);
+}
+
+.sort-btn {
+  flex: 1;
+  padding: 0 4px;
+}
+
+.sort-btn[aria-pressed="true"] {
+  background: var(--c-fg);
+  color: var(--c-bg);
+}
+
+.algo-list {
+  margin: 0 0 var(--space);
+  padding: 0;
+  border-top: 1px solid var(--c-line);
+  list-style: none;
+}
+
+.algo-row {
+  padding: 4px 0 var(--space);
+  border-bottom: 1px solid var(--c-line-soft);
+}
+
+.algo-top,
+.algo-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space);
+}
+
+.algo-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--tap);
+  color: var(--c-fg);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.algo-command {
+  margin: 0 0 4px;
+  padding: 4px var(--space);
+  background: #f4f4f4;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: var(--fs-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.algo-meta {
+  flex-wrap: wrap;
+  color: var(--c-sub);
+  font-size: var(--fs-small);
+}
+
+.algo-meta .spacer {
+  flex: 1;
+}
+
+.algo-group {
+  overflow-wrap: anywhere;
+}
+
+.status-btn {
+  flex: none;
+  min-width: 64px;
+}
+
+.status-none {
+  border-color: #888;
+  background: #e8e8e8;
+  color: #444;
+}
+
+.status-learning {
+  border-color: #a07c00;
+  background: #ffe98a;
+  color: #4a3a00;
+}
+
+.status-mastered {
+  border-color: #2e7d32;
+  background: #bfe8c4;
+  color: #12401a;
+}
+
+/* 手順一覧の簡易表示（STEP 4-9）。簡易表示の手順行だけに適用し、他の .btn（最小高44px）には影響しない */
+.algo-list.compact .algo-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space);
+  height: 36px;
+  padding: 0;
+}
+
+.algo-list.compact .algo-row.reorder {
+  height: 44px;
+}
+
+.algo-list.compact .algo-name {
+  display: block;
+  flex: 1;
+  align-self: stretch;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-base);
+  line-height: 35px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.algo-list.compact .algo-row.reorder .algo-name {
+  line-height: 43px;
+}
+
+.algo-list.compact .compact-status,
+.algo-list.compact .compact-edit {
+  position: relative;
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+  height: 26px;
+  padding: 0;
+  font-size: var(--fs-small);
+  line-height: 1;
+}
+
+.algo-list.compact .compact-status {
+  width: 52px;
+}
+
+.algo-list.compact .compact-edit {
+  width: 40px;
+  border-color: var(--c-line-soft);
+  background: #fafafa;
+  color: var(--c-sub);
+}
+
+/* 見た目は26pxのまま、タップ領域だけを行の高さ(36px)まで縦に広げる。横方向は広げず隣接領域と重ならない */
+.algo-list.compact .compact-status::after,
+.algo-list.compact .compact-edit::after {
+  content: "";
+  position: absolute;
+  top: -5px;
+  right: 0;
+  bottom: -5px;
+  left: 0;
+}
+
+.mode-bar {
+  display: flex;
+  gap: var(--space);
+  margin-bottom: var(--space);
+}
+
+/* 手順の新規登録・編集（STEP 4-4） */
+.field {
+  margin: 0 0 var(--space);
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 2px;
+  font-size: var(--fs-small);
+  font-weight: 700;
+}
+
+.field-error {
+  margin: 2px 0 0;
+  font-size: var(--fs-small);
+  font-weight: 700;
+}
+
+select.text-input {
+  background: var(--c-bg);
+  color: var(--c-fg);
+}
+
+.command-input {
+  padding: var(--space);
+  font-family: ui-monospace, Consolas, monospace;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+textarea.text-input {
+  padding: var(--space);
+  line-height: 1.4;
+}
+
+.copy-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space);
+  margin-bottom: 4px;
+}
+
+.copy-result {
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.cmd-check {
+  margin: 0 0 var(--space);
+  padding: 4px var(--space);
+  border: 1px solid var(--c-line-soft);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.cmd-check[data-state="error"] {
+  border-color: var(--c-line);
+  font-weight: 700;
+}
+
+.kbd {
+  display: grid;
+  gap: 4px;
+  margin-bottom: var(--space);
+}
+
+.kbd-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+}
+
+.kbd-row-aux {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.kbd-btn {
+  min-width: 0;
+  padding: 0;
+  font-size: var(--fs-base);
+  font-weight: 700;
+}
+
+/* 無効なキーのタップを親の .kbd で受け、入力欄のフォーカスを維持する */
+.kbd-btn:disabled {
+  pointer-events: none;
+}
+
+.initial-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space);
+}
+
+.initial-row .field-label {
+  margin: 0;
+}
+
+.initial-mode {
+  flex: 1;
+}
+
+.form-main-actions {
+  margin-top: var(--space);
+}
+
+/* 初期状態設定（STEP 4-6） */
+.initial-target {
+  margin: 0 0 var(--space);
+  font-weight: 700;
+}
+
+.mode-set {
+  margin: 0 0 var(--space);
+  padding: 0;
+  border: 0;
+}
+
+.mode-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space);
+  min-height: var(--btn-h);
+}
+
+.mode-option input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+}
+
+.mode-panel {
+  margin: 0 0 var(--space);
+  padding: var(--space);
+  border: 1px solid var(--c-line-soft);
+}
+
+.mode-panel[hidden] {
+  display: none;
+}
+
+.palette {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.palette-btn {
+  min-width: 0;
+  padding: 0;
+  background: var(--swatch);
+  color: #000;
+  font-weight: 700;
+}
+
+.palette-btn[aria-pressed="true"] {
+  border-width: 4px;
+  outline: 2px solid var(--c-bg);
+  outline-offset: -6px;
+}
+
+.net {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  grid-template-rows: repeat(9, auto);
+  gap: 1px;
+  width: 100%;
+  margin-bottom: var(--space);
+}
+
+.net-cell {
+  aspect-ratio: 1;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--c-line);
+  border-radius: 0;
+  color: #000;
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 700;
+  touch-action: manipulation;
+}
+
+.net-cell:disabled {
+  opacity: 1;
+}
+
+.color-counts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px var(--space);
+  margin: 0 0 4px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+}
+
+.color-count[data-state="ng"] {
+  font-weight: 700;
+}
+
+.zoom-tabs {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.zoom-tab {
+  min-width: 0;
+  padding: 0;
+}
+
+.zoom-tab[aria-pressed="true"] {
+  background: var(--c-fg);
+  color: var(--c-bg);
+}
+
+.zoom-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  max-width: 280px;
+  margin: 0 auto var(--space);
+}
+
+.zoom-cell {
+  aspect-ratio: 1;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0;
+  border: 2px solid var(--c-line);
+  border-radius: 0;
+  color: #000;
+  font: inherit;
+  font-size: var(--fs-small);
+  touch-action: manipulation;
+}
+
+.zoom-cell:disabled {
+  opacity: 1;
+}
+
+.initial-preview {
+  margin: 0 0 var(--space);
+  padding: var(--space);
+  border: 1px dashed var(--c-line-soft);
+}
+
+.initial-preview .note {
+  margin: 0;
+}
+
+.initial-preview-stage {
+  position: relative;
+  width: min(100%, 360px);
+  aspect-ratio: 1 / 1;
+  margin: 8px auto 0;
+  border: 1px solid var(--c-line-soft);
+  overflow: hidden;
+  touch-action: none;
+}
+
+.initial-preview-stage .cube-player {
+  width: 100%;
+  height: 100%;
+}
+
+.initial-preview-stage[hidden] {
+  display: none;
+}
+
+.btn-primary {
+  background: var(--c-fg);
+  color: var(--c-bg);
+}
+
+/* 設定画面（STEP 4-7） */
+.settings-section {
+  margin: 0 0 var(--space);
+}
+
+.choice-group {
+  margin-bottom: var(--space);
+}
+
+.choice-group .palette {
+  margin-bottom: 2px;
+}
+
+.choice-group .palette-btn:disabled {
+  opacity: 0.35;
+  color: #000;
+  border-color: var(--c-line-soft);
+}
+
+.orientation-preview {
+  display: flex;
+  justify-content: center;
+}
+
+.orientation-svg {
+  display: block;
+  width: 100%;
+  max-width: 200px;
+  height: auto;
+}
+
+.orientation-summary {
+  margin: 0 0 var(--space);
+  text-align: center;
+  font-weight: 700;
+}
+
+.face-colors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px var(--space);
+  margin: 0 0 var(--space);
+  padding: 0;
+  list-style: none;
+}
+
+.face-color {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.face-swatch {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--c-line);
+}
+
+.backup-actions .btn-wide {
+  margin-top: 4px;
+}
+
+.backup-actions {
+  --hit-ext: 2px;
+}
+
+.app-info {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px var(--space);
+  margin: 0;
+}
+
+.app-info dt {
+  color: var(--c-sub);
+}
+
+.app-info dd {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.btn-primary:active {
+  background: var(--c-sub);
+}
+
+/* 3D再生画面（STEP 4-5） */
+.play-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space);
+  margin-bottom: var(--space);
+}
+
+.play-group {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+}
+
+.play-moves {
+  color: var(--c-sub);
+}
+
+.cube-stage {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  aspect-ratio: 1 / 1;
+  margin: 0 auto var(--space);
+  border: 1px solid var(--c-line-soft);
+  overflow: hidden;
+  touch-action: none; /* 3D上のドラッグは視点操作にする（ページのスクロールは3D領域の外で行う） */
+}
+
+.cube-stage .cube-player {
+  /* display は cubing 既定の grid のまま（block にすると内部ラッパーの高さが0になり3Dが描画されない） */
+  width: 100%;
+  height: 100%;
+}
+
+.cube-status {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: var(--space);
+  background: var(--c-bg);
+  color: var(--c-sub);
+  font-size: var(--fs-small);
+  text-align: center;
+}
+
+.cube-status[hidden] {
+  display: none;
+}
+
+.cube-status[data-state="error"] {
+  color: var(--c-fg);
+  font-weight: 700;
+}
+
+.play-row {
+  display: flex;
+  justify-content: center;
+  margin-bottom: var(--space);
+}
+
+.play-section {
+  margin-bottom: var(--space);
+}
+
+.play-position {
+  margin: 0 0 4px;
+  font-size: var(--fs-small);
+  font-weight: 700;
+}
+
+.play-command {
+  margin: 0;
+  padding: 4px var(--space);
+  background: #f4f4f4;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: var(--fs-base);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.move-token.current {
+  background: var(--c-fg);
+  color: var(--c-bg);
+}
+
+.play-controls {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.play-btn {
+  flex-direction: row;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 2px;
+  line-height: 1.2;
+}
+
+.play-icon {
+  font-size: var(--fs-base);
+}
+
+.play-label {
+  font-size: var(--fs-small);
+}
+
+.play-speeds {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+
+.speed-btn {
+  min-width: 0;
+  padding: 0;
+}
+
+.speed-btn[aria-pressed="true"] {
+  background: var(--c-fg);
+  color: var(--c-bg);
+}
+
+.play-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.toggle-btn {
+  min-width: 0;
+  padding: 0 4px;
+}
+
+.toggle-btn[aria-checked="true"] {
+  background: var(--c-fg);
+  color: var(--c-bg);
+}
+
+.play-start {
+  display: grid;
+  gap: 4px;
+}
+
+.start-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space);
+  min-height: var(--btn-h);
+  padding: 0 var(--space);
+  border: 1px solid var(--c-line-soft);
+  border-radius: 4px;
+}
+
+.start-option input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+
+.start-text {
+  min-width: 0;
+}

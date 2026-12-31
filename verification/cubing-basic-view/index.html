@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f5f5f5" />
+    <title>cubing.js 回転記号の対応確認</title>
+  </head>
+  <body>
+    <main class="page">
+      <pre id="error-log" class="error-log" role="alert" hidden></pre>
+      <header class="page-header">
+        <p class="eyebrow">STEP 3-3 · 技術検証</p>
+        <h1>回転記号18種×修飾子3種の対応確認</h1>
+        <p class="description">全54コマンドを個別に実行し、回転対象の層と方向を標準記法と照合します。</p>
+      </header>
+
+      <section class="viewer-card" aria-label="3Dキューブ検証">
+        <div id="player-container" class="player-container"></div>
+        <div class="algorithm-row" id="debug-setup-row" hidden>
+          <span class="algorithm-label">初期方向設定 (experimentalSetupAlg・内部データ)</span>
+          <code id="setup-alg">-</code>
+        </div>
+        <div class="face-colors-row">
+          <span class="algorithm-label">6面の色（初期状態）</span>
+          <ul id="face-colors" class="face-colors"></ul>
+        </div>
+        <div class="controls">
+          <button id="reset-solved-button" class="secondary" type="button">完成状態に戻す</button>
+        </div>
+        <p id="status" class="status" role="status" aria-live="polite">cubing.js を読み込み中…</p>
+      </section>
+
+      <section class="panel" aria-label="個別検証">
+        <h2>個別検証（54種）</h2>
+        <p class="note">押すと同一の初期状態から実行し、層・方向を自動判定します。緑=合格、赤=不合格。</p>
+        <div id="move-groups"></div>
+      </section>
+
+      <section class="panel" aria-label="全自動検証">
+        <h2>全自動検証</h2>
+        <p class="note">54種の個別検証、元の状態に戻る検証、小文字の2層回転、連続実行、解析、検証ロジックの対照確認を実行します。</p>
+        <div class="controls">
+          <button id="run-all-button" type="button" disabled>全項目を自動検証</button>
+        </div>
+        <p id="summary" class="status" role="status" aria-live="polite"></p>
+        <div id="results"></div>
+      </section>
+
+      <section class="panel" aria-label="コマンド入力">
+        <h2>コマンド入力（連続実行・解析）</h2>
+        <p class="note">入力文字列は変更せず保持し、再生には解析結果から作った別データを使います。</p>
+        <label class="algorithm-label" for="command-input">コマンド</label>
+        <textarea id="command-input" class="command-input" rows="4" spellcheck="false" autocomplete="off" autocapitalize="off">R U R' U'
+F R U R' U' F'</textarea>
+        <div class="controls">
+          <button id="play-command-button" type="button" disabled>解析して再生</button>
+        </div>
+        <dl id="parse-output" class="parse-output"></dl>
+      </section>
+
+      <section class="viewer-card playback-card" id="playback" aria-label="STEP 3-4 再生制御">
+        <div class="card-heading">
+          <p class="eyebrow">STEP 3-4 · 再生制御</p>
+          <h2>再生制御の技術検証</h2>
+          <p class="note">読み込み直後は再生されません。「再生」を押したときだけ動きます。</p>
+        </div>
+        <div id="pb-player-container" class="player-container"></div>
+        <div class="pb-position">
+          <span class="algorithm-label">現在の手</span>
+          <strong id="pb-counter" class="pb-counter">- / - 手</strong>
+          <code id="pb-current" class="pb-current">-</code>
+        </div>
+        <pre id="pb-command-view" class="pb-command-view" aria-label="コマンド（現在の手を強調）"></pre>
+        <div class="controls pb-controls">
+          <button id="pb-step-back" type="button" class="secondary" disabled>◀ 1手戻る</button>
+          <button id="pb-play" type="button" disabled>再生</button>
+          <button id="pb-pause" type="button" class="secondary" disabled>一時停止</button>
+          <button id="pb-step-forward" type="button" class="secondary" disabled>1手進む ▶</button>
+          <button id="pb-reset" type="button" class="secondary" disabled>リセット</button>
+        </div>
+        <div class="controls" id="pb-speeds" role="group" aria-label="速度"></div>
+        <div class="controls pb-toggles">
+          <label class="toggle"><input id="pb-loop" type="checkbox" /> 繰り返し</label>
+          <label class="toggle"><input id="pb-reverse" type="checkbox" /> 逆手順</label>
+        </div>
+        <div class="controls" id="pb-start-methods" role="group" aria-label="開始方法">
+          <button id="pb-start-a" type="button" class="secondary speed-button" data-method="A" aria-pressed="true">A 完成状態から再生</button>
+          <button id="pb-start-b" type="button" class="secondary speed-button" data-method="B" aria-pressed="false">B 完成状態へ再生</button>
+          <button id="pb-start-c" type="button" class="secondary speed-button" data-method="C" aria-pressed="false">C 初期状態コマンドから再生</button>
+          <button id="pb-start-d" type="button" class="secondary speed-button" data-method="D" aria-pressed="false">D 手動色指定から再生</button>
+        </div>
+        <div class="pb-input-block">
+          <label class="algorithm-label" for="pb-initial-input">初期状態コマンド（開始方法Cで使用・初期方向の完成状態に適用。空なら完成状態）</label>
+          <textarea id="pb-initial-input" class="command-input" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+          <p id="pb-initial-status" class="status" role="status" aria-live="polite"></p>
+        </div>
+        <div class="pb-input-block" id="pb-manual-block">
+          <span class="algorithm-label">初期状態の手動色指定（開始方法Dで使用。センターマスは編集不可で、初期方向の色で固定）</span>
+          <div class="controls" id="pb-manual-palette" role="group" aria-label="色パレット"></div>
+          <div id="pb-manual-net" class="manual-net" aria-label="6面54マスの展開図"></div>
+          <span class="algorithm-label">拡大編集（面を選んで9マスを大きく表示）</span>
+          <div class="controls" id="pb-manual-face-tabs" role="group" aria-label="拡大する面"></div>
+          <div id="pb-manual-zoom" class="manual-zoom" aria-label="選択した面の拡大編集"></div>
+          <p id="pb-manual-counts" class="note"></p>
+          <div class="controls">
+            <button id="pb-manual-reset" type="button" class="secondary">初期方向（U=緑・F=白）の完成状態へ戻す</button>
+            <button id="pb-manual-random" type="button" class="secondary">計測用: ランダムな状態を設定</button>
+          </div>
+          <p id="pb-manual-timing" class="note" role="status"></p>
+          <p id="pb-manual-status" class="status" role="status" aria-live="polite"></p>
+        </div>
+        <p class="note" id="debug-pb-setup-row" hidden>初期状態の内部生成コマンド（技術検証用・?debug=1 のときのみ表示）: <code id="pb-setup" class="pb-current">-</code></p>
+        <div class="pb-input-block">
+          <label class="algorithm-label" for="pb-command-input">コマンド（変更すると再読み込み・再生は開始しません）</label>
+          <textarea id="pb-command-input" class="command-input" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+        </div>
+        <p id="pb-status" class="status" role="status" aria-live="polite">読み込み中…</p>
+      </section>
+
+      <section class="panel" aria-label="STEP 3-4 自動検証">
+        <h2>STEP 3-4 自動検証</h2>
+        <p class="note">再生、一時停止、リセット、1手進む/戻る、速度5段階、繰り返し、逆手順、強調と手数表示の同期、連打を、KPattern を実際の期待状態と照合して検証します（数分かかります）。</p>
+        <div class="controls">
+          <button id="pb-run-all-button" type="button" disabled>STEP 3-4 を自動検証</button>
+        </div>
+        <p id="pb-summary" class="status" role="status" aria-live="polite"></p>
+        <div id="pb-results"></div>
+      </section>
+
+      <section class="panel" aria-label="STEP 3-5 自動検証">
+        <h2>STEP 3-5 自動検証</h2>
+        <p class="note">開始方法A/B × 通常/逆手順 × 各種コマンドで、開始状態と終了状態を KPattern と3Dで照合します。</p>
+        <div class="controls">
+          <button id="ss-run-all-button" type="button" disabled>STEP 3-5 を自動検証</button>
+        </div>
+        <p id="ss-summary" class="status" role="status" aria-live="polite"></p>
+        <div id="ss-results"></div>
+      </section>
+
+      <section class="panel" aria-label="STEP 3-6 自動検証">
+        <h2>STEP 3-6 自動検証</h2>
+        <p class="note">開始方法C（初期状態コマンド）で、初期方向→初期状態コマンド→登録コマンドの順で適用されること、入力チェック、切替・リセット・繰り返しを KPattern と 3D で照合します。</p>
+        <div class="controls">
+          <button id="ic-run-all-button" type="button" disabled>STEP 3-6 を自動検証</button>
+        </div>
+        <p id="ic-summary" class="status" role="status" aria-live="polite"></p>
+        <div id="ic-results"></div>
+      </section>
+
+      <section class="panel" aria-label="STEP 3-7 自動検証">
+        <h2>STEP 3-7 自動検証</h2>
+        <p class="note">54マスの色配置 ⇄ KPattern の変換、物理的な妥当性（枚数・センター・エッジ・コーナー・反転・ねじれ・パリティ）、不正状態のエラー理由、3D反映と再生を検証します。</p>
+        <div class="controls">
+          <button id="mc-run-all-button" type="button" disabled>STEP 3-7 を自動検証</button>
+        </div>
+        <p id="mc-summary" class="status" role="status" aria-live="polite"></p>
+        <div id="mc-results"></div>
+      </section>
+
+      <section class="panel" aria-label="STEP 3-8 自動検証">
+        <h2>STEP 3-8 自動検証</h2>
+        <p class="note">確定仕様 Q67〜Q75（センター固定・内部コマンド非表示・切替時の停止・逆手順での初期状態維持・空の初期状態・入力保持・全角空白と曲線アポストロフィ）とスマホ向け表示を検証します。実機の確認ではありません。</p>
+        <div class="controls">
+          <button id="s8-run-all-button" type="button" disabled>STEP 3-8 を自動検証</button>
+        </div>
+        <p id="s8-summary" class="status" role="status" aria-live="polite"></p>
+        <div id="s8-results"></div>
+      </section>
+
+      <footer class="page-footer">このページは技術検証専用です。本番アプリのコードとは分離しています。</footer>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
