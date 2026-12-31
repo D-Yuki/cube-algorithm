@@ -845,12 +845,26 @@ try {
     const clickRole = (role) => click(`[data-role=${q(role)}]`);
     const boundary = (state, index) => Math.abs(state.timestamp - state.boundaries[index]) <= 0.5;
     const ready = await readUntil((state) => state.ready && state.playerCount === 1 && state.moves.total === 7, "初期化完了");
+    const defaultStartMethod = await ev("document.querySelector('input[name=start-method]:checked')?.value ?? null");
     let state = ready;
-    check("7-B 初期表示: 完成状態・停止・0/7・全操作が準備完了", ready.atStart && !ready.playing && ready.moves.started === 0 && ready.controls.every((disabled) => !disabled)
+    check("7-B 初期表示: 登録初期状態・停止・0/7・全操作が準備完了", defaultStartMethod === "registered" && ready.atStart && !ready.playing && ready.moves.started === 0 && ready.controls.every((disabled) => !disabled)
       && ready.speeds.length === 5 && ready.speeds.every((speed) => !speed.disabled) && ready.playerCount === 1
-      && pageVisibility.visibilityState === "visible", { ...ready, pageVisibility });
+      && pageVisibility.visibilityState === "visible", { ...ready, defaultStartMethod, pageVisibility });
     check("7-B 登録原文を維持し、STEP 8の開始方式3つを選択可能", ready.command === "R U R' U R U2 R'"
       && ready.startDisabled.length === 3 && ready.startDisabled.every((disabled) => !disabled), { command: ready.command, startDisabled: ready.startDisabled });
+
+    await clickRole("start-solved-start");
+    const setupDeadline = Date.now() + 15000;
+    let selectedStartMethod = await ev("document.querySelector('input[name=start-method]:checked')?.value ?? null");
+    while (selectedStartMethod !== "solved-start" && Date.now() < setupDeadline) {
+      await sleep(35);
+      selectedStartMethod = await ev("document.querySelector('input[name=start-method]:checked')?.value ?? null");
+    }
+    state = await readUntil((current) => current.ready && current.playerCount === 1 && current.moves.total === 7
+      && current.atStart && !current.playing && current.moves.started === 0, "完成状態から開始準備");
+    const solvedPatternMatches = await ev(`(async()=>{const p=document.querySelector('twisty-player');const actual=await p.experimentalModel.currentPattern.get();const {expectedPlaybackPattern}=await import('/src/core/playback.js');return actual.isIdentical(await expectedPlaybackPattern())})()`);
+    check("7-B 再生検査準備: solved-startで完成KPattern・停止を確認", selectedStartMethod === "solved-start" && state.atStart && !state.playing && solvedPatternMatches,
+      { selectedStartMethod, position: state.position, solvedPatternMatches });
 
     const orbit = () => ev(`(async()=>{const p=document.querySelector('twisty-player');const o=await p.experimentalModel.twistySceneModel.orbitCoordinates.get();return {latitude:o.latitude,longitude:o.longitude,distance:o.distance}})()`);
     const initialOrbit = await orbit();
@@ -1014,6 +1028,10 @@ try {
     check("8 C: command方式は登録手順と分離して適用し、setup手順を表示手数へ混ぜない", commandMode.ok && commandMode.method === "solved-end" && commandMode.atStart && !commandMode.playing && commandMode.total === 7 && !commandMode.setupError, commandMode);
 
     await ev(`(()=>{window.__step8Engine.dispose();window.__step8Root.remove();return true})()`);
+    const playerSeedBefore = await ev(`localStorage.getItem(${q(SEED_STORAGE_KEY)})`);
+    await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: seedScriptId });
+    seedScriptId = null;
+    await ev(`(()=>{const envelope=JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)}));const algorithm=envelope.data.algorithms.find(item=>item.id==='tmp-a1');algorithm.initial={mode:'command',command:'F R',colors:null};localStorage.setItem(${q(SEED_STORAGE_KEY)},JSON.stringify(envelope));return true})()`);
     await navigate("#/play/tmp-a1?from=%2Fall");
     const waitStartControls = async (expected = null, reverseExpected = null) => {
       const deadline = Date.now() + 15000;
@@ -1026,7 +1044,10 @@ try {
       }
       throw new Error(`8 開始方法UIの準備待ちタイムアウト: ${JSON.stringify(state)}`);
     };
-    const uiReady = await waitStartControls();
+    const uiReady = await waitStartControls("registered", "false");
+    const registeredDefaultExpression = `(async()=>{const {createInitialSetup,loadKpuzzle}=await import('/src/core/initial-state.js');const {parseCommand}=await import('/src/core/notation.js');const {expectedPlaybackPattern}=await import('/src/core/playback.js');const envelope=JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)}));const data=envelope.data;const algorithm=data.algorithms.find(item=>item.id==='tmp-a1');const parsed=parseCommand(algorithm.command);const setup=await createInitialSetup({startMethod:'registered',initial:algorithm.initial,orientation:data.settings.orientation,sequence:parsed.moves.map(move=>move.playback),kpuzzle:await loadKpuzzle()});const player=document.querySelector('twisty-player');const model=player.experimentalModel;const [actual,timeline,playing,indexer,expected]=await Promise.all([model.currentPattern.get(),model.detailedTimelineInfo.get(),model.playingInfo.get(),model.indexer.get(),expectedPlaybackPattern('',setup.setupAlg)]);return {checked:document.querySelector('input[name=start-method]:checked')?.value,setupOk:setup.ok,patternMatches:actual.isIdentical(expected),atStart:timeline.atStart,playing:playing.playing,total:indexer.numAnimatedLeaves(),note:document.querySelector('[data-role=start-method-note]')?.textContent}})()`;
+    const registeredDefault = await ev(registeredDefaultExpression);
+    check("8 player UI: 起動時は登録初期状態を選択し、実3Dへ適用して停止", uiReady.checked === "registered" && registeredDefault.checked === "registered" && registeredDefault.setupOk && registeredDefault.patternMatches && registeredDefault.atStart && !registeredDefault.playing && registeredDefault.total === 7 && registeredDefault.note.includes("登録済みの初期状態"), { ...uiReady, ...registeredDefault });
     await click('[data-role="reverse"]');
     await waitStartControls(null, "true");
     await click('[data-role="reverse"]');
@@ -1039,6 +1060,14 @@ try {
     const registeredSelected = await waitStartControls("registered");
     const uiSelected = await ev(`(()=>({checked:document.querySelector('input[name=start-method]:checked')?.value,note:document.querySelector('[data-role=start-method-note]')?.textContent,position:document.querySelector('[data-role=position]')?.textContent}))()`);
     check("8 player UI: 逆再生切替後も3方式を順に選択でき、登録方式の説明と開始位置が同期", uiReady.status === "ready" && solvedEndSelected.checked === "solved-end" && solvedStartSelected.checked === "solved-start" && registeredSelected.checked === "registered" && uiSelected.checked === "registered" && uiSelected.note.includes("登録済み") && uiSelected.position === "現在位置: 0 / 7 手", uiSelected);
+    await click('[data-role="start-solved-start"]');
+    await waitStartControls("solved-start");
+    await navigate("#/all");
+    await navigate("#/play/tmp-a1?from=%2Fall");
+    const reopenedDefault = await waitStartControls("registered", "false");
+    const reopenedPattern = await ev(registeredDefaultExpression);
+    check("8 player再入場: 前回の開始方式に関わらず登録初期状態を再適用し停止", reopenedDefault.checked === "registered" && reopenedPattern.checked === "registered" && reopenedPattern.setupOk && reopenedPattern.patternMatches && reopenedPattern.atStart && !reopenedPattern.playing, { ...reopenedDefault, ...reopenedPattern });
+    await ev(`localStorage.setItem(${q(SEED_STORAGE_KEY)},${q(playerSeedBefore)});true`);
     await navigate("#/all");
     check("8 画面離脱時にplayerを破棄", await ev(`document.querySelectorAll('twisty-player').length`) === 0);
 

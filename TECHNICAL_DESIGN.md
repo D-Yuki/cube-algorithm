@@ -66,10 +66,10 @@
 | 技術 | 状況 |
 | --- | --- |
 | localStorage 保存 | 基盤はSTEP 5-1で実装（第11章）。画面との接続・バックアップはSTEP 5-2以降/9 |
-| JSONバックアップ・復元 | 実装済み。JSON/schema/コマンド/物理状態を検証し、追加/上書き・名前競合・保存失敗時の原子性をcheck:data 356/356、STEP 9限定UI 13/13、全体check:ui 901/901、Android実機15/15、本番build成功で確認。修正後のAndroidバックアップ再確認と最新限定UI再検証はSTEP 12へ引継ぎ |
+| JSONバックアップ・復元 | 実装済み。JSON/schema/コマンド/物理状態を検証し、追加/上書き・名前競合・保存失敗時の原子性をcheck:data 356/356、STEP 9限定UI 13/13、全体check:ui 901/901、Android実機15/15、本番build成功で確認。今回STEP 12でcheck:dataとSTEP 9限定UIを再確認済み。manual色配置を含むAndroid実機backup/restore再確認はSTEP 12 checklistに残す |
 | 閲覧用テキスト出力 | 実装済み。原文・改行・初期状態を含むUTF-8テキストをデータ回帰・STEP 9限定UIで確認 |
-| GitHub Pages 公開 | Actions workflowとrepository subpath buildを実装。Pages相当のローカル配置で配信を確認。GitHubへのpush・実deploy・公開URLは未実施 |
-| PWA（manifest・service worker・アイコン） | 実装済み。manifest/icon/全precache・オフライン再読込・遅延3D chunkをPages相当のローカル配置で確認。Android/iOS実機とPages上のWorker実行は未確認 |
+| GitHub Pages 公開 | 公開済み。公開URLでmanifest/icon/cacheとオフライン動作を既存PWA runner 4/4で確認。Android実機の基本install/offline確認は10/10。更新後の実機データ保持はSTEP 12で確認する |
+| PWA（manifest・service worker・アイコン） | 実装済み。公開URLで全34 precache URL、オフライン再読込・遅延3D chunk起動を確認。Android実機10/10の基本確認済み。更新後のdata保持、Pages上のsolver実行、iOS実機は未確認 |
 | 再生制御・速度・反復・逆手順・手数強調・視点操作 | 実装済み（STEP 7-B）。完成状態からの再生に限定。全体検証・Android確認は7-C |
 | 初期状態方式の適用（完成状態以外） | 実装済み・ユーザー正式承認済み（STEP 8）。全体check:ui 900/900、Android実機15/15 |
 | 設定による初期方向変更 | 実装済み（STEP 8）。手動色配置は54マス全体を回転し、物理状態を維持 |
@@ -194,8 +194,8 @@ cube-algorithm/
 ### 5.12 GitHub Pagesでの動作
 
 - `VITE_BASE_PATH`でbaseを設定し、HTML資産URL、manifestのstart/scope、Service Worker scopeとprecache URLを合わせる。Actionsは`GITHUB_REPOSITORY`からrepository subpathを決定し、`<owner>.github.io` repoだけroot baseにする。
-- 内蔵ソルバーがWeb Worker（`search-worker-entry`）を使う。ビルド成果物には含まれるが、**Pages上での動作は未確認**。開発サーバー（Vite）では最適化依存の欠落メッセージが出ることがあるが、`vite build` は成功する。公開前に `vite preview` とPages相当のサブパスで確認する。
-- STEP 11では`/cube-algorithm/`を模したローカル配置でproduction buildの配信、全生成物のcache、オフライン3D画面起動を確認した。GitHub PagesへのdeployとWorker/WASM solverのPages実行は未確認であり、公開済みとは扱わない。
+- 内蔵ソルバーがWeb Worker（`search-worker-entry`）を使う。ビルド成果物とprecacheには含まれ、公開URLのPWA suiteでWorker/WASM資産のcacheは確認済み。**Pages上でのsolver実行は未確認**。開発サーバー（Vite）では最適化依存の欠落メッセージが出ることがあるが、production buildと公開URLのPWA動作は確認済み。
+- STEP 11でGitHub Pagesへ公開済み。公開URLでproduction資産、全34件のprecache、オフライン再読込、未読込3D chunkからの画面起動を確認した。Android実機ではユーザー報告で公開URL起動・インストール・オフライン起動/3D再生等10/10 PASS。PWA更新後の実機データ保持、Pages上のsolver実行、iOS確認はSTEP 12で行う。
 - 公開リポジトリに個人の登録データを含めない（copilot-instructions.md）。
 
 ### 5.13 既存の自動検証の維持
@@ -216,7 +216,7 @@ cube-algorithm/
 
 ## 7. 未実装・未検証の事項と重大な問題の有無
 
-- STEP 11でPWA/Pages構成を実装し、サブパスのローカルpreviewで検証済み。未実施: GitHub Pagesへのdeploy/公開、Android install/offline/update実機確認、Pages上のsolver Worker/WASM実行、iOS・他ブラウザ確認。初回installにはnetworkが必要。STEP 9はユーザー報告でcheck:data 356/356、限定UI 13/13、全体check:ui 901/901、Android実機15/15、本番build成功。修正後のAndroidバックアップ再確認と最新限定UI再検証はSTEP 12へ引継ぎ。
+- STEP 11はGitHub Pages公開とAndroid実機確認10/10を完了。公開URLのPWA suite 4/4でmanifest/icon、34 precache URL、オフライン再読込、データ不変性、遅延3D chunk起動を確認。STEP 12で確認する事項: 更新後の実機data保持、手動色配置を含むJSON backup/restoreを異なる初期方向で実機確認、オフライン手動編集と物理検証、Pages上のsolver Worker実行、iOS確認。初回installにはnetworkが必要。
 - 要確認だった事項（共有モジュールの置き場所・ソルバー先読み・デバウンス）は第8章で確定した。
 - **技術構成の重大な問題**: 現時点で、技術構成を変更すべき重大な問題は確認されていない。ただし experimental API への依存（5.1）と、Pages上でのソルバーWorker動作の未確認（5.12）は、リスクとして管理する。
 
@@ -333,8 +333,8 @@ cube-algorithm/
 
 ## 21. 追加確定事項（STEP 11 PWA・GitHub Pages）
 
-- `vite.config.js`の`VITE_BASE_PATH`をPages用baseの唯一の入力とし、GitHub Actionsがrepository名から`/<repo>/`またはuser/organization site用`/`を算出する。workflowは`npm ci`、`check:data`、production buildを実行し、`app/dist`だけをartifactへ含める。GitHub repositoryへのpush/deployは未実施。
+- `vite.config.js`の`VITE_BASE_PATH`をPages用baseの唯一の入力とし、GitHub Actionsがrepository名から`/<repo>/`またはuser/organization site用`/`を算出する。workflowは`npm ci`、`check:data`、production buildを実行し、`app/dist`だけをartifactへ含める。GitHub Pagesへ公開済み。
 - `index.html`のicon/manifest URL、manifestの相対`start_url`/`scope`、`src/pwa.js`のregistration scopeはVite baseに追随する。SVG sourceから192/512pxの通常・maskable PNGを生成する。
 - `pwaPrecachePlugin`はVite bundleの全ファイルとmanifest/iconをService Workerへ出力し、SHA-256 build IDでcacheを分離する。installで全件precaching、activateで旧prefix cacheを削除、scope内GETをcache-firstとし、navigationはbase indexへfallbackする。Service Workerは`localStorage`を読まず、データ形式や保存keyを変更しない。
 - 更新workerは`skipWaiting`/`clients.claim`を使わない。現行画面を強制reloadせず、clientが閉じた後に新workerが有効化される。初回install/初回アクセスはオンライン必須。scope外・外部originはこのworkerのoffline対象外。
-- 検証記録: `check:data` 356/356、`VITE_BASE_PATH=/cube-algorithm/` build成功（cubing由来の大容量chunk warningあり）、既存`check-targeted-ui.mjs --pwa-only` 4/4。サブパスscope/manifest/icon、34 precache URL全件、search worker/WASM wrapperのcache、オフラインhash付き画面再読込・登録data本体不変、未読込twisty 3D chunkからの画面起動、console/page errorなしを確認。公開後のAndroid/iOS、Pages上のsolver Worker実行、更新時の実機data保持は未確認でSTEP 12以降。
+- 検証記録: `check:data` 356/356、`VITE_BASE_PATH=/cube-algorithm/` build成功（cubing由来の大容量chunk warningあり）、公開URLの既存`check-targeted-ui.mjs --pwa-only` 4/4。サブパスscope/manifest/icon、34 precache URL全件、search worker/WASM wrapperのcache、オフラインhash付き画面再読込・登録data本体不変、未読込twisty 3D chunkからの画面起動、console/page errorなしを確認。Android実機はユーザー報告10/10（install/基本offlineを含む）。更新時の実機data保持、Pages上のsolver Worker実行、iOS確認は未確認でSTEP 12に残す。

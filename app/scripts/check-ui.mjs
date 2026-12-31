@@ -1223,6 +1223,7 @@ try {
       const out={};for(const [f,mp] of Object.entries(faces)){let best=null;for(const [h,c] of mp){if(!best||c>best.c)best={h,c}}out[f]=best?best.h:null}
       return JSON.stringify(out)})()`).then((v) => (v ? JSON.parse(v) : null));
   const EXPECTED_FACES = { U: "#00ff00", D: "#66aaff", F: "#ffffff", B: "#ffff00", R: "#ffcb00", L: "#ff0000" };
+  const registeredStartState = (id) => ev(`(async()=>{const [{createInitialSetup,loadKpuzzle},{parseCommand},{expectedPlaybackPattern},store]=await Promise.all([import('/src/core/initial-state.js'),import('/src/core/notation.js'),import('/src/core/playback.js'),import('/src/data/store.js')]);const algorithm=store.getAlgorithm(${q(id)});const settings=store.getSettings();const parsed=parseCommand(algorithm.command);const setup=await createInitialSetup({startMethod:'registered',initial:algorithm.initial,orientation:settings.orientation,sequence:parsed.moves.map(move=>move.playback),kpuzzle:await loadKpuzzle()});const expected=await expectedPlaybackPattern('',setup.setupAlg);window.__registeredExpectedPattern=expected;const player=document.querySelector('twisty-player');const model=player.experimentalModel;const [actual,timeline,playing,indexer]=await Promise.all([model.currentPattern.get(),model.detailedTimelineInfo.get(),model.playingInfo.get(),model.indexer.get()]);return {setupOk:setup.ok,patternMatches:actual.isIdentical(expected),atStart:timeline.atStart,playing:playing.playing,total:indexer.numAnimatedLeaves(),method:document.querySelector('input[name=start-method]:checked')?.value}})()`);
   const orbit = () =>
     ev(`(async()=>{const p=document.querySelector('twisty-player');const o=await p.experimentalModel.twistySceneModel.orbitCoordinates.get();return JSON.stringify({lat:Math.round(o.latitude*100)/100,lon:Math.round(o.longitude*100)/100,dist:Math.round(o.distance*100)/100})})()`).then(JSON.parse);
   const noText = (t) => ev(`!document.body.innerText.includes(${JSON.stringify(t)})`);
@@ -1266,14 +1267,15 @@ try {
   check("4-5 3D描画の外側(キューブ周囲)が全面白一色ではない", stats0.white < stats0.total * 0.97, JSON.stringify(stats0));
 
   // 3Dキューブの基本表示・初期方向
-  const faces0 = await faceColors();
-  check("4-5 初期方向(U緑・F白・R橙・L赤・D青・B黄)の完成状態を表示", eq(faces0, EXPECTED_FACES), JSON.stringify(faces0));
-  const registeredPlayback = await ev(`(async()=>{const p=document.querySelector('twisty-player');const [{parseCommand},{expectedPlaybackPattern}]=await Promise.all([import('/src/core/notation.js'),import('/src/core/playback.js')]);const parsed=parseCommand(document.querySelector('[data-role=command]').textContent);const m=p.experimentalModel;const [indexer,pattern,playing,timeline,expected]=await Promise.all([m.indexer.get(),m.currentPattern.get(),m.playingInfo.get(),m.detailedTimelineInfo.get(),expectedPlaybackPattern()]);return JSON.stringify({parsed:parsed.ok,playbackAlg:parsed.playbackAlg,moveCount:parsed.moveCount,playerMoves:indexer.numAnimatedLeaves(),leaves:Array.from({length:indexer.numAnimatedLeaves()},(_,i)=>indexer.getAnimLeaf(i).toString()),atStart:timeline.atStart,playing:playing.playing,initialMatches:pattern.isIdentical(expected)})})()`).then(JSON.parse);
-  check("4-5 保存コマンドを解析形でTwistyPlayerへ設定し、既定初期状態・停止位置で保持", registeredPlayback.parsed && registeredPlayback.playbackAlg === "R U R' U R U2 R'"
+  const registeredStart0 = await registeredStartState("tmp-a1");
+  check("4-5 再生画面の既定は登録初期状態で、実3Dへ反映し先頭停止", registeredStart0.setupOk && registeredStart0.method === "registered" && registeredStart0.patternMatches && registeredStart0.atStart && !registeredStart0.playing, registeredStart0);
+  const registeredPlayback = await ev(`(async()=>{const p=document.querySelector('twisty-player');const {parseCommand}=await import('/src/core/notation.js');const parsed=parseCommand(document.querySelector('[data-role=command]').textContent);const m=p.experimentalModel;const [indexer,pattern,playing,timeline]=await Promise.all([m.indexer.get(),m.currentPattern.get(),m.playingInfo.get(),m.detailedTimelineInfo.get()]);return JSON.stringify({parsed:parsed.ok,playbackAlg:parsed.playbackAlg,moveCount:parsed.moveCount,playerMoves:indexer.numAnimatedLeaves(),leaves:Array.from({length:indexer.numAnimatedLeaves()},(_,i)=>indexer.getAnimLeaf(i).toString()),atStart:timeline.atStart,playing:playing.playing,initialMatches:pattern.isIdentical(window.__registeredExpectedPattern)})})()`).then(JSON.parse);
+  check("4-5 保存コマンドは解析形・手数を維持し、TwistyPlayerは登録初期状態から開始", registeredPlayback.parsed && registeredPlayback.playbackAlg === "R U R' U R U2 R'"
     && registeredPlayback.moveCount === 7 && registeredPlayback.playerMoves === 7 && registeredPlayback.leaves.join(" ") === registeredPlayback.playbackAlg
     && registeredPlayback.atStart && !registeredPlayback.playing && registeredPlayback.initialMatches, registeredPlayback);
   await sleep(1500);
-  check("4-5 1.5秒後も位置0・色・再生状態が不変(自動再生しない)", (await text("[data-role=position]")) === "現在位置: 0 / 7 手" && eq(await faceColors(), EXPECTED_FACES) && (await ev(`(async()=>{const p=document.querySelector('twisty-player');return (await p.experimentalModel.playingInfo.get()).playing===false})()`)));
+  const stableRegisteredStart = await registeredStartState("tmp-a1");
+  check("4-5 1.5秒後も登録初期状態・位置・停止を維持(自動再生しない)", (await text("[data-role=position]")) === "現在位置: 0 / 7 手" && stableRegisteredStart.patternMatches && stableRegisteredStart.atStart && !stableRegisteredStart.playing, stableRegisteredStart);
 
   // 視点変更・視点リセット
   check("4-5 視点リセットは3D準備完了後に有効", await ev(`!document.querySelector('[data-role=reset-view]').disabled`));
@@ -1299,7 +1301,8 @@ try {
   await sleep(300);
   const orb1 = await orbit();
   check("4-5 視点リクエスト変更で視点が変わる", !eq(orb0, orb1), `${JSON.stringify(orb0)} -> ${JSON.stringify(orb1)}`);
-  check("4-5 視点変更後も完成状態・手数・位置は不変", eq(await faceColors(), EXPECTED_FACES) && (await text("[data-role=position]")) === "現在位置: 0 / 7 手");
+  const afterViewChange = await registeredStartState("tmp-a1");
+  check("4-5 視点変更後も登録初期状態・手数・位置は不変", afterViewChange.patternMatches && (await text("[data-role=position]")) === "現在位置: 0 / 7 手", afterViewChange);
   await click("[data-role=reset-view]");
   await sleep(500);
   const orb2 = await orbit();
@@ -1323,11 +1326,11 @@ try {
   const steppedOnce = await waitUntil(() => text("[data-role=position]"), (position) => position === "現在位置: 1 / 7 手", "4-5 1手進む完了");
   await click("[data-role=play-reset]");
   const resetPosition = await waitUntil(() => text("[data-role=position]"), (position) => position === "現在位置: 0 / 7 手", "4-5 リセット完了");
-  const resetFaces = await faceColors();
+  const resetStart = await registeredStartState("tmp-a1");
   const playbackSync = playbackStarted && playbackPaused && steppedOnce
-    && resetPosition === "現在位置: 0 / 7 手" && eq(resetFaces, EXPECTED_FACES);
+    && resetPosition === "現在位置: 0 / 7 手" && resetStart.patternMatches && resetStart.atStart && !resetStart.playing;
   check("4-5 再生・一時停止・1手進む・リセットが状態を同期", playbackSync,
-    JSON.stringify({ playbackStarted, playbackPaused, steppedOnce, resetPosition, resetFaces }));
+    JSON.stringify({ playbackStarted, playbackPaused, steppedOnce, resetPosition, resetStart }));
 
   // 再生速度
   const speedTexts = await ev(`JSON.stringify([...document.querySelectorAll('.speed-btn')].map(b=>b.textContent))`).then(JSON.parse);
@@ -1367,8 +1370,8 @@ try {
   const startLabels = await ev(`JSON.stringify([...document.querySelectorAll('.start-option')].map(l=>l.textContent))`).then(JSON.parse);
   check("4-5 開始方法の3選択肢(完成状態から開始/完成状態で終了/登録済みの初期状態から開始)", startLabels.length === 3 && startLabels[0] === "完成状態から開始" && startLabels[1] === "完成状態で終了" && startLabels[2].startsWith("登録済みの初期状態から開始"), JSON.stringify(startLabels));
   const checkedStart = () => ev(`document.querySelector('input[name=start-method]:checked')?.value ?? null`);
-  check("4-5 初期化後は開始方法3つを選択できる", startLabels[2].includes("自動生成")
-    && (await checkedStart()) === "solved-start" && await ev(`[...document.querySelectorAll('input[name=start-method]')].every(input=>!input.disabled)`), startLabels[2]);
+  check("4-5 初期化後は登録初期状態が選択され開始方法3つを選べる", startLabels[2].includes("自動生成")
+    && (await checkedStart()) === "registered" && await ev(`[...document.querySelectorAll('input[name=start-method]')].every(input=>!input.disabled)`), startLabels[2]);
   const waitStartSelection = (method, note) => waitUntil(
     () => ev(`(()=>({checked:document.querySelector('input[name=start-method]:checked')?.value,note:document.querySelector('[data-role=start-method-note]')?.textContent,enabled:[...document.querySelectorAll('input[name=start-method]')].every(input=>!input.disabled)}))()`),
     (state) => state.checked === method && state.note.includes(note) && state.enabled,
@@ -1382,8 +1385,9 @@ try {
   const s2 = await checkedStart();
   await click("[data-role=start-registered]");
   await waitStartSelection("registered", "登録済みの初期状態");
+  const selectedRegisteredState = await registeredStartState("tmp-a1");
   check("4-5 開始方法を切り替えると停止して0手位置へ戻る", s1 === "solved-end" && s2 === "solved-start" && (await checkedStart()) === "registered"
-    && (await text("[data-role=position]")) === "現在位置: 0 / 7 手" && eq(await faceColors(), EXPECTED_FACES));
+    && (await text("[data-role=position]")) === "現在位置: 0 / 7 手" && selectedRegisteredState.patternMatches && selectedRegisteredState.atStart && !selectedRegisteredState.playing, selectedRegisteredState);
   check("4-5 開始方法の選択肢の高さ26px以上", await ev(`[...document.querySelectorAll('.start-option')].every(l=>l.getBoundingClientRect().height>=25.5)`));
 
   // 習得状況の変更と他画面への反映
@@ -1432,7 +1436,8 @@ try {
   await waitCube();
   await go("#/play/tmp-a3?from=%2Fall");
   await waitCube();
-  check("4-5 3D再生画面から別の手順の3D再生画面へ直接遷移しても1つだけ・内容が切り替わる", (await twistyCount()) === 1 && (await state()).title === "PLL Ua" && (await text("[data-role=command]")) === "R U' R U R U R U' R' U' R2" && eq(await faceColors(), EXPECTED_FACES));
+  const nextAlgorithmStart = await registeredStartState("tmp-a3");
+  check("4-5 別手順の再生へ直接遷移しても登録初期状態を適用しplayerは1つ", (await twistyCount()) === 1 && (await state()).title === "PLL Ua" && (await text("[data-role=command]")) === "R U' R U R U R U' R' U' R2" && nextAlgorithmStart.setupOk && nextAlgorithmStart.method === "registered" && nextAlgorithmStart.patternMatches && nextAlgorithmStart.atStart && !nextAlgorithmStart.playing, nextAlgorithmStart);
   // 読み込み完了前に画面を離れても、3Dが残らず、エラーも出ない
   const logsBeforeRace = logs.length;
   await ev(`location.hash='#/play/tmp-a4?from=%2Fall'; true`);
@@ -2378,6 +2383,7 @@ try {
     await sleep(1500);
     const st = await pixelStats(await stageShot());
     const fc = await faceColors();
+    const repeatedStart = await registeredStartState("tmp-a1");
     const o0 = await orbit();
     const bx = await ev(`(()=>{const r=document.querySelector('[data-role=cube-stage]').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
     await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: bx.x, y: bx.y });
@@ -2398,12 +2404,12 @@ try {
       o2 = await orbit();
     }
     const resetMs = Date.now() - tReset;
-    shotsOk.push(rd && (await twistyCount()) === 1 && st.green > 1500 && st.orange > 800 && eq(fc, EXPECTED_FACES) && !eq(o0, o1) && eq(o0, o2) ? "ok" : `NG${round}:${rd},${JSON.stringify(st)},${eq(fc, EXPECTED_FACES)},${JSON.stringify([o0, o1, o2])},${resetMs}ms`);
+    shotsOk.push(rd && (await twistyCount()) === 1 && st.green > 1500 && st.orange > 800 && repeatedStart.patternMatches && repeatedStart.atStart && !repeatedStart.playing && !eq(o0, o1) && eq(o0, o2) ? "ok" : `NG${round}:${rd},${JSON.stringify(st)},${JSON.stringify(repeatedStart)},${JSON.stringify([o0, o1, o2])},${resetMs}ms`);
     // 設定画面・一覧など他画面を経由して離脱し、戻って再表示
     await go(round === 1 ? "#/settings?from=%2Fall" : round === 2 ? "#/all" : "#/");
     if ((await twistyCount()) !== 0) shotsOk.push(`残留${round}`);
   }
-  check("4-8 3D再生: 画面離脱→再表示を3回繰り返しても毎回、実描画(緑・橙)・完成状態の色・マウスドラッグでの視点変更・視点リセットが正常", shotsOk.length === 3 && shotsOk.every((v) => v === "ok"), shotsOk.join(" | "));
+  check("4-8 3D再生: 画面離脱→再表示を3回繰り返しても毎回、実描画(緑・橙)・登録初期状態・マウスドラッグでの視点変更・視点リセットが正常", shotsOk.length === 3 && shotsOk.every((v) => v === "ok"), shotsOk.join(" | "));
   check("4-8 3D再生以外の画面ではtwisty-playerが残らない", (await twistyCount()) === 0);
 
   // ===== STEP 4-9: 手順一覧の表示モード(簡易表示/詳細表示) =====
@@ -3960,7 +3966,7 @@ const stepCommandSuites = step45Only ? [] : [
   { flag: "--step66-only", prefix: "6-6 ", expected: 8, summary: /^STEP66_RESULT total=(\d+) failures=(\d+)$/m },
   { flag: "--step67-only", prefix: "6-7 ", expected: 33, summary: /^STEP67_RESULT total=(\d+) failures=(\d+)$/m },
   { flag: "--step71-only", prefix: "7-1 ", expected: 10, summary: /^STEP71_RESULT total=(\d+) failures=(\d+)$/m },
-  { flag: "--step7b-only", prefix: "7-B ", expected: 30, summary: /^STEP7B_RESULT total=(\d+) failures=(\d+)$/m },
+  { flag: "--step7b-only", prefix: "7-B ", expected: 31, summary: /^STEP7B_RESULT total=(\d+) failures=(\d+)$/m },
   ...(step46Through47Only || step49OnwardOnly ? [{ flag: "--step8-only", prefix: "8 ", expected: 10, summary: /^STEP8_RESULT total=(\d+) failures=(\d+)$/m }] : []),
 ];
 const stepCommandResults = stepCommandSuites.map((suite) => {

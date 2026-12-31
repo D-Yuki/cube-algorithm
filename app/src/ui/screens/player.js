@@ -95,6 +95,7 @@ export function renderPlayer(main, id) {
   const parsed = parseCommand(algo.command);
 
   let playbackReady = false;
+  let selectedStartMethod = "registered";
 
   // 2. 所属グループ名・手数・習得状況
   const meta = el("div", "play-meta");
@@ -153,7 +154,7 @@ export function renderPlayer(main, id) {
     stageStatus.textContent = parsed.ok ? "コマンドが空のため3D表示できません。" : "コマンドが不正なため3D表示できません。登録コマンドを修正してください。";
   } else {
     playback
-      .load(algo.command, { initial: algo.initial, orientation: settings.orientation, startMethod: "solved-start" })
+      .load(algo.command, { initial: algo.initial, orientation: settings.orientation, startMethod: "registered" })
       .then((result) => {
         if (result.stale || !stage.isConnected) return;
         if (!result.ok) {
@@ -253,7 +254,7 @@ export function renderPlayer(main, id) {
     input.value = m.key;
     input.dataset.role = `start-${m.key}`;
     input.disabled = true;
-    input.checked = m.key === "solved-start";
+    input.checked = m.key === "registered";
     const text = el("span", "start-text", m.key === "registered" ? `${m.label}（設定方式: ${initialMethod}）` : m.label);
     label.append(input, text);
     startGroup.append(label);
@@ -263,6 +264,7 @@ export function renderPlayer(main, id) {
 
   const controlButtons = [back, playPause, forward, reset];
   function renderPlayback(state) {
+    const activeStartMethod = state.loaded ? state.startMethod : selectedStartMethod;
     position.textContent = `現在位置: ${state.started} / ${state.total} 手`;
     controls.dataset.loopCount = String(state.loopCount);
     controls.dataset.playing = String(state.playing);
@@ -281,13 +283,13 @@ export function renderPlayer(main, id) {
     reverseBtn.disabled = !playbackReady || !state.loaded;
     for (const { input, method } of startInputs) {
       input.disabled = !playbackReady || !state.loaded;
-      input.checked = state.startMethod === method;
+      input.checked = activeStartMethod === method;
     }
     startNote.textContent = state.setupError
       ? `開始状態を生成できません: ${state.setupError}`
-      : state.startMethod === "solved-start"
+      : activeStartMethod === "solved-start"
         ? "設定した初期方向の完成状態から開始します。"
-        : state.startMethod === "solved-end"
+        : activeStartMethod === "solved-end"
           ? "実際に再生する手順の後に完成状態となるよう初期状態を生成します。"
           : `登録済みの初期状態から開始します（設定方式: ${initialMethod}）。`;
     paintToggle(loopBtn, "繰り返し再生", state.loop);
@@ -303,6 +305,7 @@ export function renderPlayer(main, id) {
   reset.addEventListener("click", () => playback.reset());
   startInputs.forEach(({ input, method }) => input.addEventListener("change", async () => {
     if (!input.checked) return;
+    selectedStartMethod = method;
     await playback.setStartMethod(method);
   }));
   return algo.name;
