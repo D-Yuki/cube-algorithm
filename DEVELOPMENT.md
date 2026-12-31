@@ -61,8 +61,9 @@ ChatGPTで設計・指示を作成し、VSCodeのGitHub Copilotで実装、利�
   - [x] 11-2 GitHub Pages初回公開: commit `270269f`で公開し、workflow修正`89ec8ad`後のrun #2が全step success。公開URLでホーム表示、既存PWA suite 4/4（manifest/icon/cache、オフライン再読込・data保持、遅延3D起動、console errorなし）。
   - [x] 11-3 Android実機確認: ユーザー報告で10/10 PASS。公開URL起動、ホーム画面へのインストール、アイコン起動、グループ/手順登録、3D再生、再起動後のデータ保持、PC停止時の利用、機内モードでの起動/3D再生、機内モード解除後のデータ保持を確認。iOSは未確認。初回アクセス/初回installはネットワーク必須で、cache対象外の外部資産はオフライン利用不可。
   - 注記（STEP 5-3 build）: 3D関連チャンクがminify後500kBを超過。変更は行わず、STEP 10または11の読み込み速度確認時に評価する。
-- [ ] 12. 最終確認（進行中。完了扱い・commit/pushはまだ行わない）
+- [ ] 12. 最終確認（進行中。残る実機・環境確認の完了後にのみ完了扱い）
   - 本番buildは再生画面の製品コード変更後に成功済み（cubing.js由来の大容量chunk warningのみ。以後、製品コード変更なし）。今回の`check:data` 356/356、STEP 4-5限定UI 88/88、STEP 8限定UI 12/12、STEP 9限定UI 13/13、STEP 7-B限定UI 31/31、公開URL PWA限定UI 4/4、全体UI 902/902（NG 0）がPASS。再生画面の既定は登録初期状態・停止であること、STEP 7-B再生検査では完成状態を基準とするため`solved-start`を明示してKPatternを完全比較することを確認。PWAでは34 precache URL、オフライン再読込時のデータ不変性、未読込3D chunkからの起動を確認。全体UIで見つかった旧開始状態前提3件をrunner側で新仕様に適合させ、検証強度を維持して再確認した。
+  - 公開前のsubpath本番build成功（cubing.js由来の500kB超chunk warningのみ）。commit `fb78b4c`をGitHub no-reply addressで作成して`main`へpush。Actions run `53034538817`はcheck:data/build/upload/deploy全step success。公開URLのHTMLが今回のbuild資産を参照することを確認し、deploy完了後のPWA限定runnerは4/4 PASS（初回実行はオフライン再読込時にCDP例外終了したため、deploy完了後に再実行）。34件のprecache、オフライン再読込時の登録data不変、未読込3D chunkの起動を確認。
   - 仕様と実装を照合: 1キーlocalStorage保存と失敗時保護、JSON構造/コマンド/手動色配置の物理検証、復元時の原子性と現在方向への色配置回転、設定方向変更時の54マス全体回転とコマンド原文不変、Service Workerが登録データを扱わないことを確認。機能修正は不要だった。
   - 最終Androidチェックリスト（12項目。既存の11-3実機確認10/10とは別の最終確認）:
     1. [ ] 公開済みアプリを更新し、更新前後のグループ・手順・コメント・status・設定がすべて保持される。
