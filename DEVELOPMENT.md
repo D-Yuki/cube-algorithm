@@ -58,7 +58,8 @@ ChatGPTで設計・指示を作成し、VSCodeのGitHub Copilotで実装、利�
 - [x] 10. 白黒UI、スマホ操作性、確認ダイアログ（製品コード変更なし。既存check-uiのSTEP 4-10検査で18画面状態を320/360/390/412pxと横向き2サイズで確認し、通常ボタンの寸法、横スクロール、文字の枠外表示、画面外配置、タップ領域の重なりを検証。ユーザー報告の全体check:ui 901/901で合格。共通CSSの白黒基調・小型高密度UIを維持。追加改善事項なし）
 - [ ] 11. PWA、アイコン、manifest、service worker、GitHub Pages公開（個人データを含めない）
   - [x] 11-1 PWA/Pages構成とローカル検証: 192/512通常・maskableアイコン、相対URL manifest、ビルド成果物全件を内容hash付きcacheへprecachingするService Worker、repository名からbase pathを決めるGitHub Actionsを追加。`check:data` 356/356、本番build成功、既存CDP runnerのPWA suite 4/4。Pages相当の`/cube-algorithm/`でmanifest/scope/icon、全34 URLのcache、Worker/WASM資産のcache、オフライン再読込・hash遷移・データ本体の不変性・遅延3D chunkの起動を確認。distにテストfixtureを含まないことを確認。
-  - [ ] 11-2 実GitHub Pages/Android確認: GitHub repositoryへのpush・公開操作は未実施。Pages URL上のWorker実行、Androidでのインストール/オフライン/更新、iOS確認は未実施。初回アクセスはネットワーク必須で、cache対象外の外部資産はオフライン利用不可。
+  - [x] 11-2 GitHub Pages初回公開: commit `270269f`で公開し、workflow修正`89ec8ad`後のrun #2が全step success。公開URLでホーム表示、既存PWA suite 4/4（manifest/icon/cache、オフライン再読込・data保持、遅延3D起動、console errorなし）。
+  - [ ] 11-3 実機確認: Androidでのインストール/オフライン/更新、iOS確認は未実施。初回アクセスはネットワーク必須で、cache対象外の外部資産はオフライン利用不可。
   - 注記（STEP 5-3 build）: 3D関連チャンクがminify後500kBを超過。変更は行わず、STEP 10または11の読み込み速度確認時に評価する。
 - [ ] 12. Android実機、全仕様・回転・保存復元・更新時のデータ保持を最終確認
   - STEP 9引継ぎ: 修正後のAndroidバックアップ再確認と最新のSTEP 9限定UI検証（13項目）を実施する。
