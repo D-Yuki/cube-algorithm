@@ -39,3 +39,43 @@ export function seedData({ listMode = "detail" } = {}) {
 }
 
 export const seedEnvelopeText = (opts) => JSON.stringify(toEnvelope(seedData(opts), "test"));
+
+export async function manualSeedEnvelopeText(opts) {
+  const [{ cube3x3x3 }, { patternToColors }] = await Promise.all([
+    import("cubing/puzzles"),
+    import("../../verification/cubing-basic-view/src/cubestate.js"),
+  ]);
+  const data = seedData(opts);
+  data.algorithms[0].initial = {
+    mode: "manual",
+    command: "",
+    colors: patternToColors((await cube3x3x3.kpuzzle()).defaultPattern().applyAlg("R")),
+  };
+  return JSON.stringify(toEnvelope(data, "test"));
+}
+
+export async function manualInvalidSeedEnvelopeText(opts) {
+  const [{ cube3x3x3 }, { analyzeColors, patternToColors }] = await Promise.all([
+    import("cubing/puzzles"),
+    import("../../verification/cubing-basic-view/src/cubestate.js"),
+  ]);
+  const kpuzzle = await cube3x3x3.kpuzzle();
+  const colors = patternToColors(kpuzzle.defaultPattern().applyAlg("R"));
+  let invalidColors = null;
+  for (let first = 0; first < colors.length && !invalidColors; first++) {
+    if (first % 9 === 4) continue;
+    for (let second = first + 1; second < colors.length; second++) {
+      if (second % 9 === 4 || colors[first] === colors[second]) continue;
+      const candidate = [...colors];
+      [candidate[first], candidate[second]] = [candidate[second], candidate[first]];
+      if (!analyzeColors(candidate, kpuzzle).ok) {
+        invalidColors = candidate;
+        break;
+      }
+    }
+  }
+  if (!invalidColors) throw new Error("9色ずつを維持する物理不正配置を生成できませんでした。");
+  const data = seedData(opts);
+  data.algorithms[0].initial = { mode: "manual", command: "", colors: invalidColors };
+  return JSON.stringify(toEnvelope(data, "test"));
+}

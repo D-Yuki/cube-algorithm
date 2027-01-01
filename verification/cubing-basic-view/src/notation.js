@@ -1,4 +1,4 @@
-// 仕様で定めた回転記号と修飾子。cubing.js の文法はより広いため（R3, R2', Rw, 括弧, コメント等も受理）、
+// 仕様で定めた回転記号と修飾子。cubing.js の文法はより広いため（R3, Rw, 括弧, コメント等も受理）、
 // 受理可否は必ずこの文法で先に判定する。
 export const SYMBOL_GROUPS = [
   { id: "face", label: "基本回転", symbols: ["R", "L", "F", "U", "D", "B"] },
@@ -7,7 +7,7 @@ export const SYMBOL_GROUPS = [
   { id: "rotation", label: "全体回転", symbols: ["x", "y", "z"] },
 ];
 
-export const MODIFIERS = ["", "'", "2"];
+export const MODIFIERS = ["", "'", "2", "2'"];
 
 const SYMBOLS = new Set(SYMBOL_GROUPS.flatMap((group) => group.symbols));
 const WHITESPACE = new Set([" ", "\t", "\r", "\n"]);
@@ -23,7 +23,7 @@ export function toPlaybackText(symbol, modifier) {
 
 function describeInvalid(char) {
   if (char === "'" || (char >= "0" && char <= "9")) {
-    return "修飾子の位置または種類が不正です（' または 2 を回転記号の直後に1つだけ指定できます）";
+    return "修飾子の位置または種類が不正です（'・2・2' のいずれかを回転記号の直後に指定できます）";
   }
   return "未対応の記号です";
 }
@@ -58,15 +58,22 @@ export function parseCommand(original) {
 
     if (SYMBOLS.has(char)) {
       const next = text[index + 1];
-      const modifier = next === "'" || next === "2" ? next : "";
+      const afterNext = text[index + 2];
+      const alias = next === "'" && afterNext === "2";
+      const modifierLength = (next === "2" && afterNext === "'") || alias ? 2
+        : next === "'" || next === "2" ? 1
+          : 0;
+      const modifier = modifierLength === 2 ? "2'" : modifierLength === 1 ? next : "";
+      const end = index + 1 + modifierLength;
       moves.push({
         symbol: char,
         modifier,
-        text: `${char}${modifier}`,
+        text: original.slice(index, end),
+        alias,
         playback: toPlaybackText(char, modifier),
         ...position(index),
       });
-      index += 1 + modifier.length;
+      index = end;
       continue;
     }
 
@@ -83,4 +90,17 @@ export function parseCommand(original) {
     moveCount: moves.length,
     playbackAlg: moves.map((move) => move.playback).join(" "),
   };
+}
+
+export function canonicalizeCommandAliases(original) {
+  const aliases = parseCommand(original).moves.filter((move) => move.alias);
+  if (aliases.length === 0) return original;
+  const parts = [];
+  let cursor = 0;
+  for (const move of aliases) {
+    parts.push(original.slice(cursor, move.index), `${move.symbol}${move.modifier}`);
+    cursor = move.index + move.text.length;
+  }
+  parts.push(original.slice(cursor));
+  return parts.join("");
 }

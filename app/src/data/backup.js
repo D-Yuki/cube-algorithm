@@ -1,4 +1,4 @@
-import { parseCommand } from "../core/notation.js";
+import { canonicalizeCommandAliases, parseCommand } from "../core/notation.js";
 import { loadKpuzzle } from "../core/initial-state.js";
 import { COLOR_INFO, FACES, rotateColorsToCenters } from "../core/cube-colors.js";
 import { orientationFaces } from "../core/orientation.js";
@@ -9,10 +9,19 @@ const object = (value) => value !== null && typeof value === "object" && !Array.
 const STATUS_LABELS = ["未習", "練習中", "習得済"];
 const MODE_LABELS = { auto: "自動生成", command: "コマンド指定", manual: "手動色指定" };
 
+function canonicalizeDataCommands(data) {
+  const canonical = cloneAppData(data);
+  for (const algorithm of canonical.algorithms) {
+    algorithm.command = canonicalizeCommandAliases(algorithm.command);
+    algorithm.initial.command = canonicalizeCommandAliases(algorithm.initial.command);
+  }
+  return canonical;
+}
+
 export async function createBackupEnvelope(data, appVersion) {
   const validation = await validateBackupData(data);
   if (!validation.ok) throw new Error(`バックアップ対象のデータが不正です: ${validation.errors.join(" / ")}`);
-  return toEnvelope(data, appVersion);
+  return toEnvelope(canonicalizeDataCommands(data), appVersion);
 }
 
 export async function validateBackupData(data) {
@@ -57,7 +66,8 @@ export async function parseBackupText(text) {
   if (typeof envelope.appVersion !== "string") return { ok: false, error: "バックアップのappVersionが不正です。" };
   const validation = await validateBackupData(envelope.data);
   if (!validation.ok) return { ok: false, error: `バックアップデータが不正です: ${validation.errors.join(" / ")}` };
-  return { ok: true, data: cloneAppData(envelope.data), appVersion: envelope.appVersion };
+  const data = canonicalizeDataCommands(envelope.data);
+  return { ok: true, data, appVersion: envelope.appVersion };
 }
 
 export function mergeBackupData(imported, current, { conflict = "skip", random = randomToken } = {}) {
@@ -86,7 +96,7 @@ export function mergeBackupData(imported, current, { conflict = "skip", random =
   }
 
   const targetCenters = orientationFaces(merged.settings.orientation);
-  for (const source of imported.algorithms) {
+  for (const source of canonicalizeDataCommands(imported).algorithms) {
     const groupId = groupIds.get(source.groupId);
     if (!groupId) throw new Error(`手順「${source.name}」の所属グループを解決できません。`);
     const initial = structuredClone(source.initial);
@@ -120,8 +130,9 @@ export function mergeBackupData(imported, current, { conflict = "skip", random =
 export function formatTextExport(data) {
   const validation = validateAppData(data);
   if (!validation.ok) throw new Error(`出力データが不正です: ${validation.errors.join(" / ")}`);
-  const blocks = data.groups.map((group) => {
-    const algorithms = data.algorithms.filter((algorithm) => algorithm.groupId === group.id);
+  const canonical = canonicalizeDataCommands(data);
+  const blocks = canonical.groups.map((group) => {
+    const algorithms = canonical.algorithms.filter((algorithm) => algorithm.groupId === group.id);
     const entries = algorithms.map((algorithm, index) => {
       const initial = algorithm.initial;
       const initialLines = [
@@ -141,11 +152,11 @@ export function formatTextExport(data) {
     });
     return [`# ${group.name}`, ...entries].join("\n\n");
   });
-  const orientation = data.settings.orientation;
+  const orientation = canonical.settings.orientation;
   return [
     "Cube アルゴリズム 手順一覧",
     `初期方向: 上面=${COLOR_INFO[orientation.top].name} / 正面=${COLOR_INFO[orientation.front].name}`,
-    `一覧表示: ${data.settings.listMode === "compact" ? "簡易" : "詳細"}`,
+    `一覧表示: ${canonical.settings.listMode === "compact" ? "簡易" : "詳細"}`,
     ...blocks,
   ].join("\n\n");
 }

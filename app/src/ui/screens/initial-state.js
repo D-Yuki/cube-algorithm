@@ -420,12 +420,12 @@ export function renderInitialState(main, { id, backHash }) {
       if (!result.ok) throw new Error(result.error);
       previewStage.hidden = false;
       if (!previewView.player) {
-        previewLoadPromise ??= previewView.load(previewStage, { alg: "", setupAlg: result.setupAlg });
+        previewLoadPromise ??= previewView.load(previewStage, { alg: "", waitForPuzzle: false });
         await previewLoadPromise;
       }
       if (previewDisposed || request !== previewGeneration || !previewView.player) return;
       previewView.setSetupAlg(result.setupAlg);
-      await previewView.player.experimentalCurrentThreeJSPuzzleObject();
+      await previewView.player.experimentalModel.currentPattern.get();
       if (previewDisposed || request !== previewGeneration) return;
       previewStage.hidden = false;
       previewStatus.dataset.state = "ready";

@@ -111,7 +111,7 @@ export function simulateColors(base, tokens) {
   }
   return current;
 }
-export const TOKEN = /[RLFUDBrlfudbMESxyz](?:'|2)?/g;
+export const TOKEN = /[RLFUDBrlfudbMESxyz](?:2'|'2|'|2)?/g;
 export const tokensOf = (text) => [...text.matchAll(TOKEN)].map((match) => match[0]);
 
 // ---- KPattern → 54マスの色 ----

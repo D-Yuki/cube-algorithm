@@ -9,7 +9,7 @@ const FORWARDS = 1;
 const BACKWARDS = -1;
 const UNTIL_MOVE = "move";
 const UNTIL_TIMELINE = "entire-timeline";
-const INVERSE_MODIFIER = { "": "'", "'": "", "2": "2" };
+const INVERSE_MODIFIER = { "": "'", "'": "", "2": "2'", "2'": "2" };
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function buildSequence(parsed, reverse) {

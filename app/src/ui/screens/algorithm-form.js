@@ -1,5 +1,6 @@
 import { el, link, button } from "../dom.js";
 import * as store from "../../data/store.js";
+import { canonicalizeCommandAliases } from "../../core/notation.js";
 import { setGuard, clearGuard } from "../nav-guard.js";
 import { createCommandKeyboard, describeCommand } from "../command-keyboard.js";
 
@@ -7,10 +8,11 @@ import { createCommandKeyboard, describeCommand } from "../command-keyboard.js";
 // Clipboard API は https / localhost などの安全なコンテキストでのみ使える。LAN経由のHTTPでは
 // document.execCommand("copy") にフォールバックし、それも失敗した場合は失敗として扱う。
 export async function copyText(text) {
-  if (text.trim() === "") return { ok: false, message: "コピーするコマンドがありません。" };
+  const copyValue = canonicalizeCommandAliases(text);
+  if (copyValue.trim() === "") return { ok: false, message: "コピーするコマンドがありません。" };
   if (window.isSecureContext && navigator.clipboard?.writeText) {
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(copyValue);
       return { ok: true, message: "コピーしました。" };
     } catch {
       // フォールバックへ
@@ -19,12 +21,12 @@ export async function copyText(text) {
   let ok = false;
   const ta = document.createElement("textarea");
   try {
-    ta.value = text;
+    ta.value = copyValue;
     ta.setAttribute("readonly", "");
     ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
     document.body.append(ta);
     ta.select();
-    ta.setSelectionRange(0, text.length);
+    ta.setSelectionRange(0, copyValue.length);
     ok = document.execCommand("copy") === true;
   } catch {
     ok = false;

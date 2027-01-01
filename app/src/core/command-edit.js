@@ -174,8 +174,8 @@ export function toggleModifierAtSelection(command, modifier, selectionStart = co
   }
 
   const nextModifier = modifier === "'"
-    ? move.modifier === "'" ? "" : "'"
-    : move.modifier === "2" ? "" : "2";
+    ? move.modifier === "'" ? "" : move.modifier === "2" ? "2'" : move.modifier === "2'" ? "2" : "'"
+    : move.modifier === "2" ? "" : move.modifier === "'" ? "2'" : move.modifier === "2'" ? "'" : "2";
   const start = move.index + 1;
   const end = move.index + move.text.length;
   const value = command.slice(0, start) + nextModifier + command.slice(end);

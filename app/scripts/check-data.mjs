@@ -6,9 +6,10 @@ import { STORAGE_KEYS } from "../src/data/storage-keys.js";
 import { countColors, FACES, hasNineOfEach, isValidColorLayout, rotateColorsToCenters, solvedColors } from "../src/core/cube-colors.js";
 import { orientationFaces } from "../src/core/orientation.js";
 import { deleteAtSelection, insertNewlineAtSelection, insertSymbolAtSelection, toggleModifierAtSelection } from "../src/core/command-edit.js";
-import { MODIFIERS, normalizeInput, parseCommand, SYMBOL_GROUPS } from "../src/core/notation.js";
+import { canonicalizeCommandAliases, MODIFIERS, normalizeInput, parseCommand, SYMBOL_GROUPS } from "../src/core/notation.js";
 import { seedData } from "./test-data.mjs";
 import { createDataStore, newInitialState } from "../src/data/data-store.js";
+import { invertSequence } from "../src/core/initial-state.js";
 import { randomToken, generateId } from "../src/data/id.js";
 import { createBackupEnvelope, formatTextExport, mergeBackupData, parseBackupText } from "../src/data/backup.js";
 import { performance } from "node:perf_hooks";
@@ -42,6 +43,12 @@ const eq = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
   check("6-4 記号挿入: 通常・'・2の連続操作で必要な区切りだけを生成", plainSequence === "R U F"
     && sequence("'") === "R' U"
     && sequence("2") === "R2 U");
+  const primeThenTwo = toggleModifierAtSelection(toggleModifierAtSelection("R", "'").value, "2");
+  const twoThenPrime = toggleModifierAtSelection(toggleModifierAtSelection("R", "2").value, "'");
+  check("6-3 修飾キー順序: '→2と2→'のどちらも2'を作り、各キーで片方だけ解除", primeThenTwo.value === "R2'"
+    && twoThenPrime.value === "R2'"
+    && toggleModifierAtSelection("R2'", "'").value === "R2"
+    && toggleModifierAtSelection("R2'", "2").value === "R'");
   check("6-4 記号挿入: 選択token全体を置換し、既存の空白・全角空白・tab・改行を維持", append("R U2 F", "M", 2, 4).value === "R M F"
     && append("R  U\u3000F\tB\nL", "M", 4).value === "R  U M\u3000F\tB\nL"
     && append("R\nU", "F", 2).value === "R\nF U"
@@ -73,6 +80,13 @@ const eq = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
     && parsedCommand.moveCount === 5
     && parsedCommand.playbackAlg === "R U R' F B"
     && rawCommand === "R\u3000U R\u2019\tF\nB");
+  const alias = parseCommand("  R'2\tU’2 R2'\nF");
+  const canonical = canonicalizeCommandAliases(alias.original);
+  check("6-4 R'2 alias: source tokenと位置を維持して解析し、再生と確定時だけR2'へ統一", alias.ok
+    && alias.moves[0].text === "R'2" && alias.moves[0].modifier === "2'" && alias.moves[0].playback === "R2'"
+    && alias.playbackAlg === "R2' U2' R2' F"
+    && canonical === "  R2'\tU2' R2'\nF");
+  check("7 signed half-turn inverse: 正180度と負180度を相互に逆変換", eq(invertSequence(["R2", "U2'", "F'"]), ["F", "U2", "R2'"]));
 }
 
 // ---- STEP 6-5: 文法受理・拒否・元入力位置 ----
@@ -110,8 +124,8 @@ const eq = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
     ["未対応m", "m", "m", 1, 1],
     ["wide表記Rw", "Rw", "w", 1, 2],
     ["不正修飾R3", "R3", "3", 1, 2],
-    ["不正修飾R2'", "R2'", "'", 1, 3],
-    ["不正修飾R'2", "R'2", "2", 1, 3],
+    ["二重修飾R2''", "R2''", "'", 1, 4],
+    ["二重修飾R'22", "R'22", "2", 1, 4],
     ["二重アポストロフィ", "R''", "'", 1, 3],
     ["二重2修飾", "R22", "2", 1, 3],
     ["単独アポストロフィ", "'", "'", 1, 1],
@@ -651,7 +665,7 @@ sample.settings = { orientation: { top: 4, front: 0 }, listMode: "detail" };
     const validationDraft = { ...draft, name: "文法検証", command: "R U", initial: { mode: "command", command: "", colors: null } };
     const validCommand = st.validateAlgorithm(validationDraft);
     const blankCommand = st.validateAlgorithm({ ...validationDraft, command: " \r\n　\t" });
-    const invalidCommand = st.validateAlgorithm({ ...validationDraft, command: "R2'" });
+    const invalidCommand = st.validateAlgorithm({ ...validationDraft, command: "R3" });
     const emptyInitialCommand = st.validateAlgorithm({ ...validationDraft, initial: { mode: "command", command: " \r\n　\t", colors: null } });
     const invalidSelectedInitial = st.validateAlgorithm({ ...validationDraft, initial: { mode: "command", command: "R X", colors: null } });
     const ignoredUnselectedInitial = st.validateAlgorithm({ ...validationDraft, initial: { mode: "auto", command: "R X", colors: null } });
@@ -678,6 +692,25 @@ sample.settings = { orientation: { top: 4, front: 0 }, listMode: "detail" };
     const emptyStore = mk(emptyBe);
     const noGroup = emptyStore.addAlgorithm({ ...draft, groupId: "missing" });
     check("5-3 グループ0件では孤立手順を登録できず保存もしない", !noGroup.ok && noGroup.kind === "validation" && emptyBe.writes === 0 && emptyStore.countAlgorithms() === 0);
+  }
+
+  {
+    const be = seeded();
+    const st = mk(be);
+    const draft = { name: "alias確定", groupId: "tmp-g1", command: " R'2\tU’2\nF", comment: "", status: 0, initial: { mode: "command", command: "R'2", colors: null } };
+    const added = st.addAlgorithm(draft);
+    const saved = persistedOf(be).algorithms.at(-1);
+    check("5-3 alias確定: 手順・初期コマンドはR'2だけをR2'へ統一し、呼び出し側draftを変えない", added.ok
+      && saved.command === " R2'\tU2'\nF" && saved.initial.command === "R2'"
+      && draft.command === " R'2\tU’2\nF" && draft.initial.command === "R'2");
+    const imported = structuredClone(persistedOf(be));
+    imported.algorithms[0].command = "R'2";
+    imported.algorithms[0].initial.command = "U'2";
+    const restoreBackend = fakeBackend();
+    const restored = mk(restoreBackend).restoreData(imported);
+    const restoredData = persistedOf(restoreBackend);
+    check("5-9 直接復元: R'2 aliasをcanonical化してから保存する", restored.ok
+      && restoredData.algorithms[0].command === "R2'" && restoredData.algorithms[0].initial.command === "U2'");
   }
 
   // 編集: ID・配列位置を維持し、関連件数だけ更新
@@ -1026,6 +1059,18 @@ sample.settings = { orientation: { top: 4, front: 0 }, listMode: "detail" };
       && text.includes("習得状況: 習得済") && text.includes("コメント:\n日本語コメント\n改行を保持")
       && text.includes("初期状態: コマンド指定") && text.includes("初期状態コマンド:\nR'\nU2");
   })());
+
+  const aliasSource = seedData();
+  aliasSource.algorithms[0].command = " R'2\tU’2\nF";
+  aliasSource.algorithms[0].initial = { mode: "command", command: "R'2\nU", colors: null };
+  const aliasEnvelope = await createBackupEnvelope(aliasSource, "9.9.9");
+  const aliasRestored = await parseBackupText(JSON.stringify({ ...aliasEnvelope, data: aliasSource }));
+  const aliasText = formatTextExport(aliasSource);
+  check("9 alias入出力: JSON生成・復元・text exportはR'2だけをR2'へ統一し、他の原文を保持", aliasEnvelope.data.algorithms[0].command === " R2'\tU2'\nF"
+    && aliasEnvelope.data.algorithms[0].initial.command === "R2'\nU"
+    && aliasRestored.ok && aliasRestored.data.algorithms[0].command === " R2'\tU2'\nF"
+    && aliasText.includes("コマンド（3手）:\n R2'\tU2'\nF")
+    && aliasText.includes("初期状態コマンド:\nR2'\nU"));
 
   const invalidVersion = structuredClone(envelope);
   invalidVersion.schemaVersion++;

@@ -9,7 +9,10 @@ export const loadKpuzzle = () => {
   return kpuzzlePromise;
 };
 
-const inverseMove = (move) => move.endsWith("2") ? move : move.endsWith("'") ? move.slice(0, -1) : `${move}'`;
+const inverseMove = (move) => move.endsWith("2'") ? move.slice(0, -1)
+  : move.endsWith("2") ? `${move}'`
+    : move.endsWith("'") ? move.slice(0, -1)
+      : `${move}'`;
 export const invertSequence = (moves) => [...moves].reverse().map(inverseMove);
 
 const prepend = (first, rest) => [first, rest].filter(Boolean).join(" ");

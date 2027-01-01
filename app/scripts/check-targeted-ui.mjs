@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { seedEnvelopeText, SEED_STORAGE_KEY } from "./test-data.mjs";
+import { manualInvalidSeedEnvelopeText, manualSeedEnvelopeText, seedEnvelopeText, SEED_STORAGE_KEY } from "./test-data.mjs";
 
 const base = process.argv.slice(2).find((argument) => !argument.startsWith("--")) ?? "http://127.0.0.1:5174/";
 try {
@@ -154,7 +154,7 @@ try {
   };
   const press = (key) => step65Only || step66Only || step67Only || step71Only ? click(`[data-key=${q(key)}]`) : tap(key);
   const navigate = async (hash) => {
-    if (new URL(base).origin === await ev("location.origin")) {
+    if (new URL(base).origin === await ev("location.origin") && new URL(base).pathname === "/") {
       await ev("import('/src/ui/nav-guard.js').then(m=>m.clearGuard())");
     }
     await send("Page.navigate", { url: "about:blank" });
@@ -204,12 +204,19 @@ try {
   await send("Page.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 740, deviceScaleFactor: 2, mobile: true });
   await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
-  const seedSource = `(()=>{if(location.origin===${q(new URL(base).origin)})localStorage.setItem(${q(SEED_STORAGE_KEY)},${q(seedEnvelopeText({ listMode: "detail" }))})})()`;
+  let seedText = step8Only || pwaOnly ? await manualSeedEnvelopeText({ listMode: "detail" }) : seedEnvelopeText({ listMode: "detail" });
+  if (step7bOnly) {
+    const envelope = JSON.parse(seedText);
+    envelope.data.algorithms.find((algorithm) => algorithm.id === "tmp-a1").command = "R2 U R2' U R U2 R2";
+    seedText = JSON.stringify(envelope);
+  }
+  const seedSource = `(()=>{if(location.origin===${q(new URL(base).origin)})localStorage.setItem(${q(SEED_STORAGE_KEY)},${q(seedText)})})()`;
   let seedScriptId = (await send("Page.addScriptToEvaluateOnNewDocument", { source: seedSource })).result.identifier;
 
   if (pwaOnly) {
     await navigate("#/all");
-    await ev("navigator.serviceWorker.ready");
+    const swRegistration = await ev(`(async()=>{const ready=await Promise.race([navigator.serviceWorker.ready.then(registration=>({registration,state:'ready'})),new Promise(resolve=>setTimeout(async()=>resolve({registrations:await navigator.serviceWorker.getRegistrations(),state:'timeout'}),5000))]);return {state:ready.state,href:location.href,controller:!!navigator.serviceWorker.controller,registrations:ready.registrations??[ready.registration].filter(Boolean).map(registration=>({scope:registration.scope,active:registration.active?.state,installing:registration.installing?.state,waiting:registration.waiting?.state}))}})()`);
+    if (swRegistration.state !== "ready") throw new Error(`PWA Service Worker準備待ち: ${JSON.stringify({ ...swRegistration, pageErrors })}`);
     await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: seedScriptId });
     await send("Page.reload", { ignoreCache: true });
     await sleep(1000);
@@ -219,7 +226,8 @@ try {
       const manifest=await (await fetch(manifestUrl)).json();
       const registration=await navigator.serviceWorker.ready;
       const scope=new URL(registration.scope);
-      const cacheName=(await caches.keys()).find(name=>name.startsWith('cube-algorithm-'));
+      const cacheNames=(await caches.keys()).filter(name=>name.startsWith('cube-algorithm-'));
+      const cacheName=cacheNames.find(name=>name.startsWith('cube-algorithm-'));
       const cache=await caches.open(cacheName);
       const swText=await (await fetch(new URL('sw.js',registration.scope))).text();
       const precache=JSON.parse(swText.match(/const PRECACHE_URLS = (.*);/)[1]);
@@ -236,6 +244,7 @@ try {
         manifestStartPath:new URL(manifest.start_url,manifestUrl).pathname,
         manifestScopePath:new URL(manifest.scope,manifestUrl).pathname,
         active:!!registration.active,controller:!!navigator.serviceWorker.controller,
+        cacheNames,cacheName,cacheIdValid:/^cube-algorithm-[a-f0-9]{16}$/.test(cacheName||''),oldCacheCleanup:swText.includes('key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME'),
         display:manifest.display,icons,precacheCount:precache.length,missing,
         outputCount:outputs.length,workerFiles,workerPolicy:{skipWaiting:/skipWaiting/.test(swText),clientsClaim:/clients\\.claim/.test(swText)},
         hash:location.hash,appLoaded:!!document.querySelector('#app')?.children.length
@@ -246,8 +255,54 @@ try {
       && pwaState.active && pwaState.display === "standalone"
       && pwaState.icons.length >= 2 && pwaState.icons.every(icon=>icon.width === icon.height && [192,512].includes(icon.width))
       && pwaState.precacheCount > pwaState.outputCount && pwaState.missing.length === 0
+      && pwaState.cacheNames.length === 1 && pwaState.cacheIdValid && pwaState.oldCacheCleanup
       && pwaState.workerFiles.some(path=>path.includes("search-worker-entry")) && pwaState.workerFiles.some(path=>path.includes("twips_wasm_bg"))
       && !pwaState.workerPolicy.skipWaiting && !pwaState.workerPolicy.clientsClaim && pwaState.appLoaded, pwaState);
+
+    await navigate("#/play/tmp-a1?from=%2Fall");
+    let onlineManualPlayer = null;
+    const onlinePlayerDeadline = Date.now() + 30000;
+    while (Date.now() < onlinePlayerDeadline) {
+      onlineManualPlayer = await ev(`(()=>({state:document.querySelector('[data-role=cube-status]')?.dataset.state,players:document.querySelectorAll('twisty-player').length,mode:JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)})).data.algorithms.find(item=>item.id==='tmp-a1').initial.mode}))()`);
+      if (onlineManualPlayer.state === "ready" || onlineManualPlayer.state === "error") break;
+      await sleep(100);
+    }
+    const onlinePlayerPattern = await ev(`(()=>{const data=JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)})).data;const algorithm=data.algorithms.find(item=>item.id==='tmp-a1');return {mode:algorithm.initial.mode,colors:algorithm.initial.colors?.length,position:document.querySelector('[data-role=position]')?.textContent,status:document.querySelector('[data-role=cube-status]')?.dataset.state}})()`);
+    check("PWA online subpath: 非完成manual状態をWorkerでsetupしPlayerがready", onlineManualPlayer.state === "ready" && onlineManualPlayer.players === 1 && onlineManualPlayer.mode === "manual"
+      && onlinePlayerPattern.colors === 54 && onlinePlayerPattern.position === "現在位置: 0 / 7 手" && onlinePlayerPattern.status === "ready", { ...onlineManualPlayer, ...onlinePlayerPattern });
+
+    await navigate("#/edit/tmp-a1?from=%2Fall");
+    await click("[data-role=initial-link]");
+    await ev(`document.querySelector('.initial-preview-stage').scrollIntoView({block:'center'});true`);
+    const waitPwaPreview = async () => {
+      const deadline = Date.now() + 30000;
+      let state;
+      while (Date.now() < deadline) {
+        state = await ev(`(()=>({state:document.querySelector('[data-role=preview-status]')?.dataset.state,physical:document.querySelector('[data-role=count-status]')?.dataset.state,players:document.querySelectorAll('[data-role=preview] twisty-player').length}))()`);
+        if (state.state === "ready" || state.state === "error") return state;
+        await sleep(100);
+      }
+      return state;
+    };
+    const waitPwaManualPreview = async () => {
+      const deadline = Date.now() + 30000;
+      let state;
+      while (Date.now() < deadline) {
+        state = await ev(`(()=>({state:document.querySelector('[data-role=preview-status]')?.dataset.state,physical:document.querySelector('[data-role=count-status]')?.dataset.state,players:document.querySelectorAll('[data-role=preview] twisty-player').length}))()`);
+        if (state.state === "ready" && state.physical === "ok") return state;
+        await sleep(100);
+      }
+      return state;
+    };
+    const onlinePreviewStart = await waitPwaPreview();
+    await click('input[data-role="mode"][value="manual"]');
+    const onlineManualPreviewReady = await waitPwaManualPreview();
+    const onlineManualPreview = await ev(`(()=>{const data=JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)})).data;const initial=data.algorithms.find(item=>item.id==='tmp-a1').initial;return {state:document.querySelector('[data-role=preview-status]')?.dataset.state,physical:document.querySelector('[data-role=count-status]')?.dataset.state,colors:initial.colors?.length,players:document.querySelectorAll('[data-role=preview] twisty-player').length}})()`);
+    check("PWA online subpath: manual配置previewも3Dへ反映", onlinePreviewStart.state === "ready" && onlineManualPreviewReady.state === "ready" && onlineManualPreview.state === "ready"
+      && onlineManualPreview.physical === "ok" && onlineManualPreview.colors === 54 && onlineManualPreview.players === 1, { onlinePreviewStart, onlineManualPreview });
+    await ev(`(()=>{const envelope=JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)}));envelope.data.algorithms.find(item=>item.id==='tmp-a1').initial.mode='manual';localStorage.setItem(${q(SEED_STORAGE_KEY)},JSON.stringify(envelope));return true})()`);
+    await click("[data-role=cancel]");
+    await click("[data-role=discard]");
 
     await ev("location.hash='#/settings';true");
     await sleep(250);
@@ -268,6 +323,24 @@ try {
       && offlineState.hash === "#/settings" && offlineState.appLoaded && offlineState.controller
       && storageAfterOffline === storageBeforeOffline, { hash: offlineState.hash, appLoaded: offlineState.appLoaded,
       controller: offlineState.controller, storageChanges });
+
+    await ev(`(()=>{const envelope=JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)}));envelope.data.algorithms.find(item=>item.id==='tmp-a1').initial.mode='auto';localStorage.setItem(${q(SEED_STORAGE_KEY)},JSON.stringify(envelope));return true})()`);
+    await send("Page.reload", { ignoreCache: true });
+    await sleep(1200);
+    await navigate("#/edit/tmp-a1?from=%2Fall");
+    await click("[data-role=initial-link]");
+    await ev(`document.querySelector('.initial-preview-stage').scrollIntoView({block:'center'});true`);
+    const offlinePreviewStart = await waitPwaPreview();
+    await click('input[data-role="mode"][value="manual"]');
+    const offlineManualPreviewReady = await waitPwaManualPreview();
+    const offlineManualPreview = await ev(`(()=>{const data=JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)})).data;const initial=data.algorithms.find(item=>item.id==='tmp-a1').initial;return {state:document.querySelector('[data-role=preview-status]')?.dataset.state,physical:document.querySelector('[data-role=count-status]')?.dataset.state,colors:initial.colors?.length,players:document.querySelectorAll('[data-role=preview] twisty-player').length}})()`);
+    check("PWA offline subpath: cached Workerがmanual previewの合法非完成配置を処理", offlinePreviewStart.state === "ready" && offlineManualPreviewReady.state === "ready" && offlineManualPreview.state === "ready"
+      && offlineManualPreview.physical === "ok" && offlineManualPreview.colors === 54 && offlineManualPreview.players === 1, { offlinePreviewStart, offlineManualPreview });
+    await ev(`(()=>{const envelope=JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)}));envelope.data.algorithms.find(item=>item.id==='tmp-a1').initial.mode='manual';localStorage.setItem(${q(SEED_STORAGE_KEY)},JSON.stringify(envelope));return true})()`);
+    await click("[data-role=cancel]");
+    await click("[data-role=discard]");
+    await send("Page.reload", { ignoreCache: true });
+    await sleep(1200);
     await ev("location.hash='#/play/tmp-a1?from=%2Fall';true");
     let playbackState = null;
     const playbackDeadline = Date.now() + 30000;
@@ -279,8 +352,10 @@ try {
       if (playbackState.state === "ready" || playbackState.state === "error") break;
       await sleep(100);
     }
-    check("PWA オフラインで未読込の3D遅延chunkから再生画面を起動", playbackState.state === "ready"
-      && playbackState.players > 0 && playbackState.resources.some(path=>/twisty-dynamic-3d/i.test(path)), playbackState);
+    const offlinePlayerPattern = await ev(`(()=>{const data=JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)})).data;const algorithm=data.algorithms.find(item=>item.id==='tmp-a1');return {mode:algorithm.initial.mode,colors:algorithm.initial.colors?.length,position:document.querySelector('[data-role=position]')?.textContent,status:document.querySelector('[data-role=cube-status]')?.dataset.state}})()`);
+    check("PWA offline subpath: cached Workerでmanual Playerをreadyへ復旧", playbackState.state === "ready"
+      && playbackState.players > 0 && playbackState.resources.some(path=>/twisty-dynamic-3d/i.test(path)) && offlinePlayerPattern.mode === "manual"
+      && offlinePlayerPattern.colors === 54 && offlinePlayerPattern.status === "ready" && offlinePlayerPattern.position === "現在位置: 0 / 7 手", { playbackState, offlinePlayerPattern });
     await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
     check("PWA ブラウザーのコンソール/ページ例外なし", pageErrors.length === 0, pageErrors);
   } else if (!step8Only && !step9Only) {
@@ -358,7 +433,7 @@ try {
   }
 
   const symbols = ["R", "L", "F", "U", "D", "B", "r", "l", "f", "u", "d", "b", "M", "E", "S", "x", "y", "z"];
-  const expectedSuffixes = ["z'", "z2", "z2\n", "z2\nR", "z2\nR2", "z2\n"];
+  const expectedSuffixes = ["z'", "z2'", "z2'\n", "z2'\nR", "z2'\nR2", "z2'\n"];
   const screens = [
     ["新規登録", "#/new?group=tmp-g1&from=%2Fall", "[data-role=command]"],
     ["編集", "#/edit/tmp-a1?from=%2Fall", "[data-role=command]"],
@@ -382,6 +457,15 @@ try {
     const dedicatedKeyInput = await ev(`(()=>{const e=document.querySelector(${q(selector)});return {value:e.value,active:document.activeElement===e,inputmode:e.getAttribute('inputmode')}})()`);
     check(`Android入力: ${name}は直接タップで通常入力、専用キーはキーボードを表示しない`, initialInputMode === "none" && directTapInput.active && directTapInput.inputmode === null && dedicatedKeyInput.value === "R" && !dedicatedKeyInput.active && dedicatedKeyInput.inputmode === "none", { initialInputMode, directTapInput, dedicatedKeyInput });
     if (inputModeOnly) continue;
+    await setField(selector, "R");
+    await press("prime");
+    await press("2");
+    const primeThenTwo = await ev(`document.querySelector(${q(selector)}).value`);
+    await setField(selector, "R");
+    await press("2");
+    await press("prime");
+    const twoThenPrime = await ev(`document.querySelector(${q(selector)}).value`);
+    check(`6-5 ${name}: 専用修飾キーの2順序を受理して2'に統一`, primeThenTwo === "R2'" && twoThenPrime === "R2'", { primeThenTwo, twoThenPrime });
     await setField(selector, "");
     await ev(`(()=>{const e=document.querySelector(${q(selector)});e.focus({preventScroll:true});document.querySelector('[data-role=keyboard]').scrollIntoView({block:'center'});return true})()`);
     await sleep(200);
@@ -440,7 +524,7 @@ try {
     const modifiedAfterBreak = await ev(`document.querySelector(${q(selector)}).value`);
     await press("delete");
     const deletedAfterBreak = await ev(`document.querySelector(${q(selector)}).value`);
-    check(`6-4 ${name}: 複数行途中への記号挿入と改行後の修飾・削除`, multilineInsert === "R\nM U\nF" && modifiedAfterBreak === "R U\nF'" && deletedAfterBreak === "R U\n", { multilineInsert, modifiedAfterBreak, deletedAfterBreak });
+    check(`6-4 ${name}: 複数行途中への記号挿入と改行後の修飾・削除`, multilineInsert === "R\nM U\nF" && modifiedAfterBreak === "R U\nF2'" && deletedAfterBreak === "R U\n", { multilineInsert, modifiedAfterBreak, deletedAfterBreak });
 
     const rawInput = "R  U\u3000R\u2019\tF\nB";
     await setField(selector, rawInput);
@@ -671,7 +755,7 @@ try {
     check("6-7 修飾変更1: 対象の1手だけ逆回転にしcaretを確認", commandState.value === "R L' U F" && commandState.caret === 4, commandState);
     await press("2");
     commandState = await ev(`({value:document.querySelector('[data-role=command]').value,text:document.querySelector('[data-role=check]').textContent})`);
-    check("6-7 修飾変更2: 逆回転を180度へ置換し手数を維持", commandState.value === "R L2 U F" && commandState.text.includes("手数 4手"), commandState);
+    check("6-7 修飾変更2: 逆回転を負の180度へ切り替え手数を維持", commandState.value === "R L2' U F" && commandState.text.includes("手数 4手"), commandState);
     await press("delete");
     commandState = await ev(`({value:document.querySelector('[data-role=command]').value,text:document.querySelector('[data-role=check]').textContent})`);
     check("6-7 1手削除後: 隣接区切りだけを整理し3手へ戻る", commandState.value === "R U F" && commandState.text.includes("手数 3手"), commandState);
@@ -803,7 +887,16 @@ try {
     check("7-1 複数手・M2・全体回転の終端KPatternが期待状態と一致", finalState.atEnd && finalState.matches, finalState);
 
     const rotations = await ev(`(async()=>{const {SYMBOL_GROUPS,MODIFIERS}=await import('/src/core/notation.js');const {expectedPlaybackPattern}=await import('/src/core/playback.js');const e=window.__step71Engine;const model=()=>e.player.experimentalModel;const failures=[];let total=0;for(const group of SYMBOL_GROUPS){for(const symbol of group.symbols){for(const modifier of MODIFIERS){const text=symbol+modifier;const result=await e.load(text);const p=e.player;const m=model();const idx=await m.indexer.get();const leaf=idx.getAnimLeaf(0).toString();m.timestampRequest.set('end');const timeline=await m.detailedTimelineInfo.get();const actual=await m.currentPattern.get();const expected=await expectedPlaybackPattern(text);if(!result.ok||result.moveCount!==1||idx.numAnimatedLeaves()!==1||leaf!==text||!timeline.atEnd||!actual.isIdentical(expected))failures.push({text,ok:result.ok,count:idx.numAnimatedLeaves(),leaf,atEnd:timeline.atEnd,state:actual.isIdentical(expected)});total++;m.timestampRequest.set('start');await m.detailedTimelineInfo.get()}}}return {total,failures,groups:SYMBOL_GROUPS.map(g=>g.symbols.length),modifiers:MODIFIERS.length}})()`);
-    check("7-1 回転記法54種類: 大文字・小文字・中間層・全体・逆回転・180度の実状態", rotations.total === 54 && rotations.failures.length === 0, rotations);
+    check("7-1 回転記法72種類: 大文字・小文字・中間層・全体と4修飾の実状態", rotations.total === 72 && rotations.failures.length === 0, rotations);
+
+    const aliasPlayback = await ev(`(async()=>{const engine=window.__step71Engine;const result=await engine.load("R'2");const indexer=await engine.player.experimentalModel.indexer.get();return {ok:result.ok,original:result.parsed.original,playbackAlg:result.parsed.playbackAlg,count:result.moveCount,leaf:indexer.getAnimLeaf(0).toString(),command:engine.command}})()`);
+    check("7-1 R'2 alias: 原文を保ち1手のR2'として3Dへ適用", aliasPlayback.ok && aliasPlayback.original === "R'2"
+      && aliasPlayback.playbackAlg === "R2'" && aliasPlayback.count === 1 && aliasPlayback.leaf === "R2'" && aliasPlayback.command === "R'2", aliasPlayback);
+
+    const signedHalfTurns = await ev(`(async()=>{const e=window.__step71Engine;const results=[];for(const text of ['R2',"R2'"]){await e.load(text);const m=e.player.experimentalModel;const idx=await m.indexer.get();const start=idx.indexToMoveStartTimestamp(0);const middle=start+idx.moveDuration(0)/2;const info=idx.currentMoveInfo(middle);results.push({text,fraction:info.currentMoves[0]?.fraction,move:info.currentMoves[0]?.move.toString(),amount:info.currentMoves[0]?.move.amount,direction:info.currentMoves[0]?.direction});m.timestampRequest.set('start')}return results})()`);
+    check("7-1 正負180度: cubing.js 0.66.1の中間fractionでも方向を識別", signedHalfTurns.length === 2
+      && signedHalfTurns.every((move, i) => move.fraction === 0.5 && move.move === ["R2", "R2'"][i])
+      && signedHalfTurns[0].amount === 2 && signedHalfTurns[1].amount === -2, signedHalfTurns);
 
     const normalized = await ev(`(async()=>{const raw="RUR'U'"+String.fromCharCode(10)+"M2"+String.fromCharCode(0x3000)+"x R"+String.fromCharCode(0x2019);const result=await window.__step71Engine.load(raw);const p=window.__step71Engine.player;const m=p.experimentalModel;const idx=await m.indexer.get();m.timestampRequest.set('end');const timeline=await m.detailedTimelineInfo.get();const actual=await m.currentPattern.get();const {expectedPlaybackPattern}=await import('/src/core/playback.js');const expected=await expectedPlaybackPattern("R U R' U' M2 x R'");return {ok:result.ok,original:result.parsed.original,playbackAlg:result.parsed.playbackAlg,moveCount:result.moveCount,playerMoves:idx.numAnimatedLeaves(),atEnd:timeline.atEnd,matches:actual.isIdentical(expected),engineCommand:window.__step71Engine.command}})()`);
     check("7-1 空白なし・複数行・全角空白・曲線アポストロフィを解析専用に正規化", normalized.ok && normalized.original === "RUR'U'\nM2\u3000x R\u2019"
@@ -842,6 +935,7 @@ try {
       }
       throw new Error(`7-B 待機タイムアウト: ${label} ${JSON.stringify(state)}`);
     };
+    const readCurrentMove = () => ev(`(async()=>{const p=document.querySelector('twisty-player');const model=p.experimentalModel;const timeline=await model.detailedTimelineInfo.get();const indexer=await model.indexer.get();const move=indexer.currentMoveInfo(timeline.timestamp).currentMoves[0];return move?{text:move.move.toString(),amount:move.move.amount,fraction:move.fraction,direction:move.direction}:null})()`);
     const clickRole = (role) => click(`[data-role=${q(role)}]`);
     const boundary = (state, index) => Math.abs(state.timestamp - state.boundaries[index]) <= 0.5;
     const ready = await readUntil((state) => state.ready && state.playerCount === 1 && state.moves.total === 7, "初期化完了");
@@ -850,7 +944,7 @@ try {
     check("7-B 初期表示: 登録初期状態・停止・0/7・全操作が準備完了", defaultStartMethod === "registered" && ready.atStart && !ready.playing && ready.moves.started === 0 && ready.controls.every((disabled) => !disabled)
       && ready.speeds.length === 5 && ready.speeds.every((speed) => !speed.disabled) && ready.playerCount === 1
       && pageVisibility.visibilityState === "visible", { ...ready, defaultStartMethod, pageVisibility });
-    check("7-B 登録原文を維持し、STEP 8の開始方式3つを選択可能", ready.command === "R U R' U R U2 R'"
+    check("7-B 登録原文を維持し、STEP 8の開始方式3つを選択可能", ready.command === "R2 U R2' U R U2 R2"
       && ready.startDisabled.length === 3 && ready.startDisabled.every((disabled) => !disabled), { command: ready.command, startDisabled: ready.startDisabled });
 
     await clickRole("start-solved-start");
@@ -891,9 +985,9 @@ try {
     await clickRole("step-forward");
     await readUntil((state) => state.moves.started === 1 && !state.playing && boundary(state, 1), "1手目の境界");
     state = await readPlayer();
-    const firstPatternMatches = await ev(`(async()=>{const p=document.querySelector('twisty-player');const actual=await p.experimentalModel.currentPattern.get();const {expectedPlaybackPattern}=await import('/src/core/playback.js');return actual.isIdentical(await expectedPlaybackPattern('R'))})()`);
+    const firstPatternMatches = await ev(`(async()=>{const p=document.querySelector('twisty-player');const actual=await p.experimentalModel.currentPattern.get();const {expectedPlaybackPattern}=await import('/src/core/playback.js');return actual.isIdentical(await expectedPlaybackPattern('R2'))})()`);
     check("7-B 1手進む: timestamp境界・位置1/7・元tokenを強調", state.moves.started === 1 && state.moves.total === 7 && boundary(state, 1)
-      && state.marks.length === 1 && state.marks[0].sourceIndex === 0 && state.marks[0].text === "R" && firstPatternMatches, { ...state, firstPatternMatches });
+      && state.marks.length === 1 && state.marks[0].sourceIndex === 0 && state.marks[0].text === "R2" && firstPatternMatches, { ...state, firstPatternMatches });
     await clickRole("step-back");
     state = await readUntil((current) => current.moves.started === 0 && !current.playing && current.atStart, "開始境界へ戻る");
     check("7-B 1手戻る: 開始位置・強調解除", state.moves.started === 0 && state.marks.length === 0, state);
@@ -903,6 +997,9 @@ try {
     const animatedStep = await readUntil((current) => current.playing && current.midMove, "Q66 animationFrameの途中timestamp");
     check("7-B Q66: 1手操作は途中timestampを通るアニメーション", animatedStep.playing && animatedStep.midMove
       && animatedStep.timestamp > animatedStep.boundaries[0] && animatedStep.timestamp < animatedStep.boundaries[1], animatedStep);
+    const forwardHalfTurn = await readCurrentMove();
+    check("7-B R2途中: 時計回り180度はamount +2", forwardHalfTurn?.text === "R2" && forwardHalfTurn.amount === 2
+      && forwardHalfTurn.fraction > 0 && forwardHalfTurn.fraction < 1, forwardHalfTurn);
     state = await readUntil((current) => current.moves.started === 1 && !current.playing && boundary(current, 1), "Q66 1手完了");
     check("7-B Q66: 1手アニメーション後に手境界へ停止", state.moves.started === 1 && boundary(state, 1), state);
 
@@ -960,15 +1057,21 @@ try {
     let reverseSequence = null;
     const reverseExpectedDeadline = Date.now() + 10000;
     while (Date.now() < reverseExpectedDeadline) {
-      reverseSequence = await ev(`(async()=>{const original=${q(ready.command)};const {parseCommand}=await import('/src/core/notation.js');const parsed=parseCommand(original);const inverse={"":"'","'":"","2":"2"};const expected=parsed.moves.slice().reverse().map(m=>m.symbol+inverse[m.modifier]).join(' ');const p=document.querySelector('twisty-player');const i=await p.experimentalModel.indexer.get();return {expected,leaves:Array.from({length:i.numAnimatedLeaves()},(_,n)=>i.getAnimLeaf(n).toString()),command:document.querySelector('[data-role=command]').textContent}})()`);
+      reverseSequence = await ev(`(async()=>{const original=${q(ready.command)};const {parseCommand}=await import('/src/core/notation.js');const parsed=parseCommand(original);const inverse={"":"'","'":"","2":"2'","2'":"2"};const expected=parsed.moves.slice().reverse().map(m=>m.symbol+inverse[m.modifier]).join(' ');const p=document.querySelector('twisty-player');const i=await p.experimentalModel.indexer.get();return {expected,leaves:Array.from({length:i.numAnimatedLeaves()},(_,n)=>i.getAnimLeaf(n).toString()),command:document.querySelector('[data-role=command]').textContent}})()`);
       if (reverseSequence.leaves.join(" ") === reverseSequence.expected) break;
       await sleep(50);
     }
     check("7-B 逆手順: 反転・逆順で再生し保存原文は不変", reverseSequence.leaves.join(" ") === reverseSequence.expected && reverseSequence.command === ready.command, reverseSequence);
+    await clickRole("speed-0.25");
     await clickRole("step-forward");
+    const reverseAnimatedStep = await readUntil((current) => current.playing && current.midMove, "逆手順half-turnの途中timestamp");
+    const reverseHalfTurn = await readCurrentMove();
+    check("7-B 逆手順R2途中: 反転後は反時計回り180度amount -2", reverseAnimatedStep.playing && reverseHalfTurn?.text === "R2'"
+      && reverseHalfTurn.amount === -2 && reverseHalfTurn.fraction > 0 && reverseHalfTurn.fraction < 1, { reverseAnimatedStep, reverseHalfTurn });
     state = await readUntil((current) => current.moves.started === 1 && !current.playing && boundary(current, 1), "逆手順1手目");
-    const reversePatternMatches = await ev(`(async()=>{const p=document.querySelector('twisty-player');const actual=await p.experimentalModel.currentPattern.get();const {expectedPlaybackPattern}=await import('/src/core/playback.js');return actual.isIdentical(await expectedPlaybackPattern('R'))})()`);
+    const reversePatternMatches = await ev(`(async()=>{const p=document.querySelector('twisty-player');const actual=await p.experimentalModel.currentPattern.get();const {expectedPlaybackPattern}=await import('/src/core/playback.js');return actual.isIdentical(await expectedPlaybackPattern("R2'"))})()`);
     check("7-B 逆手順の強調は元コマンド最終tokenでKPatternも一致", state.marks.length === 1 && state.marks[0].sourceIndex === 6 && reversePatternMatches, { marks: state.marks, reversePatternMatches });
+    await clickRole("speed-2");
     await clickRole("play-pause");
     state = await readUntil((current) => current.atEnd && !current.playing, "逆手順完了");
     check("7-B 逆手順完了: 全token適用と元コマンド先頭の強調", state.moves.started === 7 && state.marks.length === 1 && state.marks[0].sourceIndex === 0, state);
@@ -1031,7 +1134,6 @@ try {
     const playerSeedBefore = await ev(`localStorage.getItem(${q(SEED_STORAGE_KEY)})`);
     await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: seedScriptId });
     seedScriptId = null;
-    await ev(`(()=>{const envelope=JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)}));const algorithm=envelope.data.algorithms.find(item=>item.id==='tmp-a1');algorithm.initial={mode:'command',command:'F R',colors:null};localStorage.setItem(${q(SEED_STORAGE_KEY)},JSON.stringify(envelope));return true})()`);
     await navigate("#/play/tmp-a1?from=%2Fall");
     const waitStartControls = async (expected = null, reverseExpected = null) => {
       const deadline = Date.now() + 15000;
@@ -1045,9 +1147,9 @@ try {
       throw new Error(`8 開始方法UIの準備待ちタイムアウト: ${JSON.stringify(state)}`);
     };
     const uiReady = await waitStartControls("registered", "false");
-    const registeredDefaultExpression = `(async()=>{const {createInitialSetup,loadKpuzzle}=await import('/src/core/initial-state.js');const {parseCommand}=await import('/src/core/notation.js');const {expectedPlaybackPattern}=await import('/src/core/playback.js');const envelope=JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)}));const data=envelope.data;const algorithm=data.algorithms.find(item=>item.id==='tmp-a1');const parsed=parseCommand(algorithm.command);const setup=await createInitialSetup({startMethod:'registered',initial:algorithm.initial,orientation:data.settings.orientation,sequence:parsed.moves.map(move=>move.playback),kpuzzle:await loadKpuzzle()});const player=document.querySelector('twisty-player');const model=player.experimentalModel;const [actual,timeline,playing,indexer,expected]=await Promise.all([model.currentPattern.get(),model.detailedTimelineInfo.get(),model.playingInfo.get(),model.indexer.get(),expectedPlaybackPattern('',setup.setupAlg)]);return {checked:document.querySelector('input[name=start-method]:checked')?.value,setupOk:setup.ok,patternMatches:actual.isIdentical(expected),atStart:timeline.atStart,playing:playing.playing,total:indexer.numAnimatedLeaves(),note:document.querySelector('[data-role=start-method-note]')?.textContent}})()`;
+    const registeredDefaultExpression = `(async()=>{const {createInitialSetup,loadKpuzzle}=await import('/src/core/initial-state.js');const {parseCommand}=await import('/src/core/notation.js');const {expectedPlaybackPattern}=await import('/src/core/playback.js');const envelope=JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)}));const data=envelope.data;const algorithm=data.algorithms.find(item=>item.id==='tmp-a1');const parsed=parseCommand(algorithm.command);const setup=await createInitialSetup({startMethod:'registered',initial:algorithm.initial,orientation:data.settings.orientation,sequence:parsed.moves.map(move=>move.playback),kpuzzle:await loadKpuzzle()});const player=document.querySelector('twisty-player');const model=player.experimentalModel;const [actual,timeline,playing,indexer,expected]=await Promise.all([model.currentPattern.get(),model.detailedTimelineInfo.get(),model.playingInfo.get(),model.indexer.get(),expectedPlaybackPattern('',setup.setupAlg)]);return {checked:document.querySelector('input[name=start-method]:checked')?.value,initialMode:algorithm.initial.mode,colorsPresent:Array.isArray(algorithm.initial.colors),setupOk:setup.ok,setupAlg:setup.setupAlg,patternMatches:actual.isIdentical(expected),atStart:timeline.atStart,playing:playing.playing,total:indexer.numAnimatedLeaves(),note:document.querySelector('[data-role=start-method-note]')?.textContent}})()`;
     const registeredDefault = await ev(registeredDefaultExpression);
-    check("8 player UI: 起動時は登録初期状態を選択し、実3Dへ適用して停止", uiReady.checked === "registered" && registeredDefault.checked === "registered" && registeredDefault.setupOk && registeredDefault.patternMatches && registeredDefault.atStart && !registeredDefault.playing && registeredDefault.total === 7 && registeredDefault.note.includes("登録済みの初期状態"), { ...uiReady, ...registeredDefault });
+    check("8 player UI: 非完成manual色配置をsolver Workerで解決して登録初期状態へ適用", uiReady.checked === "registered" && registeredDefault.checked === "registered" && registeredDefault.initialMode === "manual" && registeredDefault.colorsPresent && registeredDefault.setupOk && registeredDefault.setupAlg.length > 0 && registeredDefault.patternMatches && registeredDefault.atStart && !registeredDefault.playing && registeredDefault.total === 7 && registeredDefault.note.includes("登録済みの初期状態"), { ...uiReady, ...registeredDefault });
     await click('[data-role="reverse"]');
     await waitStartControls(null, "true");
     await click('[data-role="reverse"]');
@@ -1073,28 +1175,42 @@ try {
 
     await navigate("#/edit/tmp-a1?from=%2Fall");
     await click("[data-role=initial-link]");
+    await ev(`document.querySelector('.initial-preview-stage').scrollIntoView({block:'center'});true`);
     const waitPreview = async (expected) => {
       const deadline = Date.now() + 20000;
       let state;
       while (Date.now() < deadline) {
-        state = await ev(`(()=>({state:document.querySelector('[data-role=preview-status]')?.dataset.state,text:document.querySelector('[data-role=preview-status]')?.textContent,player:document.querySelectorAll('[data-role=preview] twisty-player').length}))()`);
+        state = await ev(`(()=>({state:document.querySelector('[data-role=preview-status]')?.dataset.state,text:document.querySelector('[data-role=preview-status]')?.textContent,physical:document.querySelector('[data-role=count-status]')?.dataset.state,player:document.querySelectorAll('[data-role=preview] twisty-player').length}))()`);
         if (state.state === expected) return state;
         await sleep(50);
       }
-      throw new Error(`8 初期状態preview待ちタイムアウト: ${JSON.stringify(state)}`);
+      throw new Error(`8 初期状態preview待ちタイムアウト: ${JSON.stringify({ ...state, pageErrors })}`);
     };
-    const initialPreview = await waitPreview("ready");
+    const waitManualPreview = async () => {
+      const deadline = Date.now() + 20000;
+      let state;
+      while (Date.now() < deadline) {
+        state = await ev(`(()=>{const stage=document.querySelector('.initial-preview-stage'),player=document.querySelector('[data-role=preview] twisty-player');const box=node=>{const r=node?.getBoundingClientRect();return r?[r.width,r.height]:null};return {state:document.querySelector('[data-role=preview-status]')?.dataset.state,mode:document.querySelector('input[data-role=mode]:checked')?.value,physical:document.querySelector('[data-role=count-status]')?.dataset.state,physicalText:document.querySelector('[data-role=count-status]')?.textContent,player:document.querySelectorAll('[data-role=preview] twisty-player').length,stage:box(stage),playerBox:box(player),canvas:player?.shadowRoot?.querySelectorAll('canvas').length,formMode:document.querySelector('[data-role=initial-mode]')?.textContent,storedMode:JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)})).data.algorithms.find(item=>item.id==='tmp-a1').initial.mode}})()`);
+        if (state.state === "ready" && state.physical === "ok") return state;
+        await sleep(50);
+      }
+      throw new Error(`8 manual preview待ちタイムアウト: ${JSON.stringify({ ...state, pageErrors })}`);
+    };
+    const initialPreview = await waitManualPreview();
     const previewBox = await ev(`(()=>{const s=document.querySelector('.initial-preview-stage').getBoundingClientRect();const p=document.querySelector('[data-role=preview] twisty-player').getBoundingClientRect();return {stage:[s.width,s.height],player:[p.width,p.height]}})()`);
-    check("8 初期状態画面: 自動生成previewが実寸で描画", initialPreview.player === 1 && previewBox.stage[0] > 0 && previewBox.stage[1] > 0 && previewBox.player[0] > 0 && previewBox.player[1] > 0, previewBox);
-
+    check("8 初期状態画面: 保存済みmanualからfresh loadしpreviewが描画", initialPreview.player === 1 && previewBox.stage[0] > 0 && previewBox.stage[1] > 0 && previewBox.player[0] > 0 && previewBox.player[1] > 0, previewBox);
+    const manualSetup = await ev(`(async()=>{const {createInitialSetup,loadKpuzzle}=await import('/src/core/initial-state.js');const {expectedPlaybackPattern}=await import('/src/core/playback.js');const data=JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)})).data;const initial=data.algorithms.find(item=>item.id==='tmp-a1').initial;const result=await createInitialSetup({startMethod:'registered',initial:{...initial,mode:'manual'},orientation:data.settings.orientation,sequence:[],kpuzzle:await loadKpuzzle()});const expected=await expectedPlaybackPattern('',result.setupAlg);const model=document.querySelector('[data-role=preview] twisty-player').experimentalModel;let matches=false;const deadline=Date.now()+5000;while(Date.now()<deadline){matches=(await model.currentPattern.get()).isIdentical(expected);if(matches)break;await new Promise(resolve=>setTimeout(resolve,50))}return {ok:result.ok,setupAlg:result.setupAlg,analysisOk:result.analysis?.ok,colors:initial.colors?.length,matches,physical:document.querySelector('[data-role=count-status]')?.dataset.state}})()`);
+    check("8 manual preview fresh load: 非完成配置のsolver結果・KPatternが一致", manualSetup.ok && manualSetup.analysisOk && manualSetup.colors === 54 && manualSetup.matches && manualSetup.physical === "ok", manualSetup);
+    const workerIsolation = await ev(`(async()=>{const original=Worker;await Promise.all([import('/src/core/cube-state.js'),import('/src/core/cube-state.js')]);const idempotent=Worker===original;const url=URL.createObjectURL(new Blob(['self.postMessage(import.meta.url.startsWith("blob:"))'],{type:'text/javascript'}));return await new Promise(resolve=>{let timer;let worker;const finish=message=>{clearTimeout(timer);worker?.terminate();URL.revokeObjectURL(url);resolve({idempotent,message})};try{worker=new Worker(url,{type:'module',name:'non-target-worker'});worker.onmessage=event=>finish(event.data);worker.onerror=event=>finish('error:'+event.message);timer=setTimeout(()=>finish('timeout'),5000)}catch(error){finish('error:'+error.message)}})})()`);
+    check("8 Worker wrapper: 非対象Blob module/optionsを維持し、再importでも二重適用しない", workerIsolation.idempotent && workerIsolation.message === true, workerIsolation);
+    await click('input[data-role="mode"][value="auto"]');
+    const autoPreview = await waitPreview("ready");
     await click('input[data-role="mode"][value="manual"]');
-    const manualSetup = await ev(`(async()=>{const {createInitialSetup,loadKpuzzle}=await import('/src/core/initial-state.js');const {DEFAULT_ORIENTATION}=await import('/src/core/orientation.js');const result=await createInitialSetup({startMethod:'registered',initial:{mode:'manual',command:'',colors:null},orientation:DEFAULT_ORIENTATION,sequence:[],kpuzzle:await loadKpuzzle()});return {ok:result.ok,setupAlg:result.setupAlg,analysisOk:result.analysis?.ok,rotation:result.analysis?.rotation,error:result.error}})()`);
-    check("8 manual setup生成: 完成色配置からsetupAlgを生成", manualSetup.ok && typeof manualSetup.setupAlg === "string", manualSetup);
-    await waitPreview("ready");
-    await click('[data-role="palette-color"][data-color="0"]');
+    const switchedManualPreview = await waitManualPreview();
+    check("8 preview方式切替: autoからmanualへ戻しても物理検証・描画がready", autoPreview.state === "ready" && switchedManualPreview.state === "ready" && switchedManualPreview.player === 1, { autoPreview, switchedManualPreview });
+    const swappedColors = await ev(`(()=>{const names=['白','橙','緑','赤','青','黄'];const colorOf=index=>names.indexOf(document.querySelector('[data-role="net-cell"][data-index="'+index+'"]').getAttribute('aria-label').split(' ')[1]);return [colorOf(0),colorOf(18)]})()`);
+    await click(`[data-role="palette-color"][data-color="${swappedColors[1]}"]`);
     await click('[data-role="net-cell"][data-index="0"]');
-    await click('[data-role="palette-color"][data-color="2"]');
-    await click('[data-role="net-cell"][data-index="18"]');
     const waitInvalid = async () => {
       const deadline = Date.now() + 15000;
       let state;
@@ -1106,7 +1222,7 @@ try {
       throw new Error(`8 手動状態の物理検証待ちタイムアウト: ${JSON.stringify(state)}`);
     };
     const invalidManual = await waitInvalid();
-    check("8 手動配置: 色数が維持されても物理的に不正なら反映を拒否", invalidManual.text.includes("物理的に不正") && invalidManual.disabled, invalidManual);
+    check("8 手動配置: 色数不一致を反映拒否", invalidManual.text.includes("各色をちょうど9マス") && invalidManual.disabled, invalidManual);
 
     await click('input[data-role="mode"][value="command"]');
     await setField("[data-role=initial-command]", "F");
@@ -1116,6 +1232,27 @@ try {
     check("8 方式切替: 非選択の不正manualは反映を妨げず、command入力を保持", unusedInvalidAllowed && retainedInputs === "F", { unusedInvalidAllowed, retainedInputs });
     await click("[data-role=cancel]");
     await click("[data-role=discard]");
+
+    const physicalInvalidSeed = await manualInvalidSeedEnvelopeText({ listMode: "detail" });
+    const physicalInvalidColors = JSON.parse(physicalInvalidSeed).data.algorithms.find((item) => item.id === "tmp-a1").initial.colors;
+    const physicalInvalidCounts = Array.from({ length: 6 }, (_, color) => physicalInvalidColors.filter((value) => value === color).length);
+    check("8 物理不正fixture: 各色9マスを維持", physicalInvalidCounts.every((count) => count === 9), physicalInvalidCounts);
+    await ev(`localStorage.setItem(${q(SEED_STORAGE_KEY)},${q(physicalInvalidSeed)});true`);
+    await navigate("#/all");
+    await navigate("#/edit/tmp-a1?from=%2Fall");
+    await click("[data-role=initial-link]");
+    const waitPhysicalInvalid = async () => {
+      const deadline = Date.now() + 15000;
+      let state;
+      while (Date.now() < deadline) {
+        state = await ev(`(()=>({state:document.querySelector('[data-role=count-status]')?.dataset.state,text:document.querySelector('[data-role=count-status]')?.textContent,disabled:document.querySelector('[data-role=apply]')?.disabled,counts:[...document.querySelectorAll('[data-role=counts] [data-state]')].map(item=>item.dataset.state)}))()`);
+        if (state.state === "error" && state.text.startsWith("物理的に不正な色配置です:")) return state;
+        await sleep(50);
+      }
+      throw new Error(`8 各色9マスの物理不正検証待ちタイムアウト: ${JSON.stringify(state)}`);
+    };
+    const physicalInvalid = await waitPhysicalInvalid();
+    check("8 手動配置: 各色9マスでも物理不正なら反映拒否", physicalInvalid.counts.length === 6 && physicalInvalid.counts.every((state) => state === "ok") && physicalInvalid.disabled, physicalInvalid);
   }
 
   if (step9Only) {

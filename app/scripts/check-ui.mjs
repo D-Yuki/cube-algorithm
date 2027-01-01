@@ -842,7 +842,7 @@ try {
   modifierSequence.push(await cmd());
   await key("2");
   modifierSequence.push(await cmd());
-  check("4-4 修飾キーは同じ修飾を解除し、異なる修飾へ置換する", eq(modifierSequence, ["R U", "R U2", "R U'", "R U2"]), JSON.stringify(modifierSequence));
+  check("4-4 修飾キーは同じ修飾を解除し、異なる修飾と組み合わせる", eq(modifierSequence, ["R U", "R U2", "R U2'", "R U'"]), JSON.stringify(modifierSequence));
   await setField("[data-role=command]", "R U'");
   await key("F");
   await key("2");
@@ -3624,11 +3624,11 @@ try {
   check("6-3 純粋処理: caret直前・token内部・水平空白後の1手修飾と無効対象", modifier63("R U", "'", 3).value === "R U'"
     && modifier63("R U'", "'", 3).value === "R U"
     && modifier63("R U'", "'", 4).value === "R U"
-    && modifier63("R U2", "'", 4).value === "R U'"
+    && modifier63("R U2", "'", 4).value === "R U2'"
     && modifier63("R U", "2", 3).value === "R U2"
     && modifier63("R U", "'", 0, 3).value === "R U");
   check("6-3 純粋処理: 18記号の修飾・曲線アポストロフィ・選択範囲の一手判定", SYMBOLS61.every((symbol) => modifier63(symbol, "2", 1).value === `${symbol}2`)
-    && modifier63("R\u2019", "2").value === "R2"
+    && modifier63("R\u2019", "2").value === "R2'"
     && modifier63("R U R'", "'", 2, 3).value === "R U' R'");
   check("6-3 純粋処理: 一手削除・部分token選択・複数手・不正文字選択", delete63("R U R'", 3).value === "R R'"
     && delete63("R U R'", 2, 3).value === "R R'"
@@ -3744,7 +3744,7 @@ try {
     await tap61("delete");
     const finalAuxValue = await val(sel);
     const expectedAuxValue = `${expected.slice(0, -2)}\n`;
-    check(`6-3 ${name}: 補助キーは選択範囲・caret対象で修飾と削除`, eq(aux, ["z'", "z2", "z2\n", "z2\nR", "z2\nR2", "z2\n"]) && finalAuxValue === expectedAuxValue, JSON.stringify({ steps: aux, finalValue: finalAuxValue, expectedFinalValue: expectedAuxValue }));
+    check(`6-3 ${name}: 補助キーは選択範囲・caret対象で修飾と削除`, eq(aux, ["z'", "z2'", "z2'\n", "z2'\nR", "z2'\nR2", "z2'\n"]) && finalAuxValue === expectedAuxValue, JSON.stringify({ steps: aux, finalValue: finalAuxValue, expectedFinalValue: expectedAuxValue }));
     await setField(sel, "R  U");
     await ev(`(()=>{const e=document.querySelector(${q(sel)});e.focus({preventScroll:true});e.setSelectionRange(1,1);return true})()`);
     await tap61("F");
@@ -3962,12 +3962,12 @@ if (mainRunnerError) {
 }
 const targetedUiPath = fileURLToPath(new URL("./check-targeted-ui.mjs", import.meta.url));
 const stepCommandSuites = step45Only ? [] : [
-  { flag: "--step65-only", prefix: "6-5 ", expected: 31, summary: /^STEP65_RESULT total=(\d+) failures=(\d+)$/m },
+  { flag: "--step65-only", prefix: "6-5 ", expected: 34, summary: /^STEP65_RESULT total=(\d+) failures=(\d+)$/m },
   { flag: "--step66-only", prefix: "6-6 ", expected: 8, summary: /^STEP66_RESULT total=(\d+) failures=(\d+)$/m },
   { flag: "--step67-only", prefix: "6-7 ", expected: 33, summary: /^STEP67_RESULT total=(\d+) failures=(\d+)$/m },
-  { flag: "--step71-only", prefix: "7-1 ", expected: 10, summary: /^STEP71_RESULT total=(\d+) failures=(\d+)$/m },
-  { flag: "--step7b-only", prefix: "7-B ", expected: 31, summary: /^STEP7B_RESULT total=(\d+) failures=(\d+)$/m },
-  ...(step46Through47Only || step49OnwardOnly ? [{ flag: "--step8-only", prefix: "8 ", expected: 10, summary: /^STEP8_RESULT total=(\d+) failures=(\d+)$/m }] : []),
+  { flag: "--step71-only", prefix: "7-1 ", expected: 12, summary: /^STEP71_RESULT total=(\d+) failures=(\d+)$/m },
+  { flag: "--step7b-only", prefix: "7-B ", expected: 33, summary: /^STEP7B_RESULT total=(\d+) failures=(\d+)$/m },
+  ...(step46Through47Only || step49OnwardOnly ? [{ flag: "--step8-only", prefix: "8 ", expected: 16, summary: /^STEP8_RESULT total=(\d+) failures=(\d+)$/m }] : []),
 ];
 const stepCommandResults = stepCommandSuites.map((suite) => {
   const run = spawnSync(process.execPath, [targetedUiPath, "--keyboard-only", suite.flag, base], { encoding: "utf8" });

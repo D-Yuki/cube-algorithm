@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 3-1 | cubing.js `TwistyPlayer` による基本3D表示 | 確認済み（ユーザー承認済み） |
 | 3-2 | 初期方向 `experimentalSetupAlg: "x y2"`（U緑・D青・F白・B黄・R橙・L赤） | 確認済み |
-| 3-3 | 18記号×修飾子3種=54種の層・方向、小文字=2層、空白なし・改行・不正記号の解析 | 自動検証合格。仕様文法は自前パーサーで判定 |
+| 3-3 | 18記号×修飾子4種=72種の層・方向、小文字=2層、空白なし・改行・不正記号の解析 | 自動検証合格。仕様文法は自前パーサーで判定。R'2 aliasはR2'へ統一 |
 | 3-4 | 再生・一時停止・リセット・1手進む/戻る・速度5段階・繰り返し・逆手順・強調と手数の同期・連打 | 自動検証合格 |
 | 3-5 | 初期状態の自動生成（開始方法A/B） | 自動検証合格 |
 | 3-6 | 初期状態のコマンド指定（開始方法C） | 自動検証合格 |
@@ -53,7 +53,7 @@
 | cubing.js 0.66.1 | **完全固定**（`^`なし）。更新は別STEPで全自動検証を通してから | experimental系APIに依存（5.1） |
 | TwistyPlayer | 3D表示・アニメーション・視点操作 | 実機で動作確認 |
 | KPattern（`cubing/kpuzzle`） | 内部状態・期待値照合・初期状態の表現 | 自動検証の基準 |
-| 独自コマンドパーサー | 仕様文法の判定は必ず自前（`notation.js`） | cubing.jsはR3・R2'・Rw・括弧・コメントも受理し、空白なし入力・CRLFを拒否するため |
+| 独自コマンドパーサー | 仕様文法の判定は必ず自前（`notation.js`） | cubing.jsは仕様外記法も受理する。0.66.1の`Move.amount`は正負180度を+2/-2で表すため、R2とR2'を再生Algで保持する |
 | タイムスタンプ基準の再生制御 | 位置の唯一の情報源は cubing.js の timestamp。手の境界時刻から手数を導出 | 3-4で157項目検証 |
 | 初期状態の自動生成（開始方法A/B） | 選択中の方向alg + 実際に再生する手順の逆 | 3-5、STEP 8 |
 | 初期状態のコマンド指定（C） | 選択中の方向alg + 初期状態コマンド | 3-6、STEP 8 |
@@ -194,7 +194,7 @@ cube-algorithm/
 ### 5.12 GitHub Pagesでの動作
 
 - `VITE_BASE_PATH`でbaseを設定し、HTML資産URL、manifestのstart/scope、Service Worker scopeとprecache URLを合わせる。Actionsは`GITHUB_REPOSITORY`からrepository subpathを決定し、`<owner>.github.io` repoだけroot baseにする。
-- 内蔵ソルバーがWeb Worker（`search-worker-entry`）を使う。ビルド成果物とprecacheには含まれ、公開URLのPWA suiteでWorker/WASM資産のcacheは確認済み。**Pages上でのsolver実行は未確認**。開発サーバー（Vite）では最適化依存の欠落メッセージが出ることがあるが、production buildと公開URLのPWA動作は確認済み。
+- 内蔵ソルバーがWeb Worker（`search-worker-entry`）を使う。ビルド成果物とprecacheにはWorker/WASM資産が含まれる。production subpathで、hash付きworker entryからDOM依存app entryがimportされ`document is not defined`になる問題を再現した。`cube-state.js`でViteの`?worker&url`からself-contained worker URLを取得し、cubing.jsのsearch-worker entryだけをそのbundleへrouteするよう修正。PWA precacheのみでなく、実worker実行でonline/offlineのpreview/playerがreadyになることをローカルproduction subpathで確認した。修正は未公開。
 - STEP 11でGitHub Pagesへ公開済み。公開URLでproduction資産、全34件のprecache、オフライン再読込、未読込3D chunkからの画面起動を確認した。Android実機ではユーザー報告で公開URL起動・インストール・オフライン起動/3D再生等10/10 PASS。PWA更新後の実機データ保持、Pages上のsolver実行、iOS確認はSTEP 12で行う。
 - 公開リポジトリに個人の登録データを含めない（copilot-instructions.md）。
 
@@ -218,7 +218,7 @@ cube-algorithm/
 
 - STEP 11はGitHub Pages公開とAndroid実機確認10/10を完了。公開URLのPWA suite 4/4でmanifest/icon、34 precache URL、オフライン再読込、データ不変性、遅延3D chunk起動を確認。STEP 12で確認する事項: 更新後の実機data保持、手動色配置を含むJSON backup/restoreを異なる初期方向で実機確認、オフライン手動編集と物理検証、Pages上のsolver Worker実行、iOS確認。初回installにはnetworkが必要。
 - 要確認だった事項（共有モジュールの置き場所・ソルバー先読み・デバウンス）は第8章で確定した。
-- **技術構成の重大な問題**: 現時点で、技術構成を変更すべき重大な問題は確認されていない。ただし experimental API への依存（5.1）と、Pages上でのソルバーWorker動作の未確認（5.12）は、リスクとして管理する。
+- production subpathのmanual solver Worker問題（5.12）はworktreeで修正・ローカル検証済み。`/cube-algorithm/` production buildと`check-targeted-ui.mjs --pwa-only` 7/7でonline/offlineのmanual player・preview、Worker/WASMを含む44 precache URL、build cache IDと旧cache cleanupを確認。保存済みmode=manualから初期状態画面をfresh loadするSTEP 8 UI 16/16、3D実描画とsolver KPattern一致を確認。変更はcommit/push/deployしていないため、公開PagesとAndroid実機は未確認。signed half-turnは`check:data` 380/380、限定UIの入力・72記法・逆再生・途中方向検証をPASS。cubing experimental API依存（5.1）は継続管理する。
 
 ## 8. 追加確定事項（STEP 3-9 承認時）
 
@@ -338,3 +338,17 @@ cube-algorithm/
 - `pwaPrecachePlugin`はVite bundleの全ファイルとmanifest/iconをService Workerへ出力し、SHA-256 build IDでcacheを分離する。installで全件precaching、activateで旧prefix cacheを削除、scope内GETをcache-firstとし、navigationはbase indexへfallbackする。Service Workerは`localStorage`を読まず、データ形式や保存keyを変更しない。
 - 更新workerは`skipWaiting`/`clients.claim`を使わない。現行画面を強制reloadせず、clientが閉じた後に新workerが有効化される。初回install/初回アクセスはオンライン必須。scope外・外部originはこのworkerのoffline対象外。
 - 検証記録: `check:data` 356/356、`VITE_BASE_PATH=/cube-algorithm/` build成功（cubing由来の大容量chunk warningあり）、公開URLの既存`check-targeted-ui.mjs --pwa-only` 4/4。サブパスscope/manifest/icon、34 precache URL全件、search worker/WASM wrapperのcache、オフラインhash付き画面再読込・登録data本体不変、未読込twisty 3D chunkからの画面起動、console/page errorなしを確認。Android実機はユーザー報告10/10（install/基本offlineを含む）。更新時の実機data保持、Pages上のsolver Worker実行、iOS確認は未確認でSTEP 12に残す。
+
+## 22. 追加受け入れ条件（manual solver Worker production/PWA、一部ローカル検証済み）
+
+- 物理的に妥当な非完成manual状態を、初期状態画面の3D previewと再生画面の両方でsolverから生成する。完成状態をsolver不要にする最適化は維持してよいが、合法な非完成状態を完成扱いする回避策は禁止。
+- Vite production artifactではcubing solver Worker entryとそのmodule dependency graphをPages base配下へ含め、WorkerからDOM依存のapp entryをimportしない。全ての相対importを実ファイルへ解決し、build後検査とsubpath実行で確認する。
+- PWAではWorker entryおよび遅延import先を含むbundle全件をprecacheする。install/online後のofflineで同じ合法manual色配置をpreview・playerの双方から再生成できること。setup Algを登録dataへ保存せず、schema/localStorage形式を変えない。
+- `check-targeted-ui.mjs --pwa-only`でproduction subpathのmanual solver online/offlineを検証する。ローカルproduction `/cube-algorithm/` で7/7 PASS。44 precache URL全件、build hashに基づくcache identity、activate時の旧cache削除、保存済みmanual preview/playerをonline/offlineで確認。STEP 8 fresh-load UIでは3D表示サイズ・実画像・solver KPattern一致と、色数/物理制約の拒否を確認済み。dev serverの動作だけをproduction合格の代用にしない。公開Pages・実機は未検証。
+
+## 23. 追加受け入れ条件（signed half-turn notation、ローカル検証済み）
+
+- 18記号それぞれに無修飾・逆回転(`'`)・正180度(`2`)・負180度(`2'`)を定義する。入力alias `R'2`は確定境界で`R2'`へ統一し、それ以外の原文保持・空白・改行・全角空白・曲線アポストロフィ仕様は変えない。
+- `notation.js`のcanonical modifierとcubing.js playback Algで`2`/`2'`の符号を保持する。逆手順では`2`と`2'`を入れ替える。半回転は各1手であり、既存schema/localStorage形を変更しない。
+- 専用キーの2と'は押下順に関係なく`2'`を作る。通常入力の`R'2`は受理し、確定時は保存・表示・コピー・JSON復元・テキスト出力とも`R2'`に統一する。他の原文は正規化しない。
+- cubing.js 0.66.1の`AlgIndexer.currentMoveInfo(timestamp)`で正負半回転の途中`fraction`と`move.amount`の符号を比較する。限定UIでplayer indexer、逆手順、1手境界、pause/resume、loopへの反映を検証する。

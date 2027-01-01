@@ -5,7 +5,7 @@
 // 初期方向と表示モードも個別に保存し、画面の下書きはこのストアに含めない。
 // 保存先の操作は storage.js だけが行う（UI・このモジュールはlocalStorageに直接触れない）。
 
-import { parseCommand } from "../core/notation.js";
+import { canonicalizeCommandAliases, parseCommand } from "../core/notation.js";
 import { FACES, isValidColorLayout, hasNineOfEach, rotateColorsToCenters, solvedColors } from "../core/cube-colors.js";
 import { DEFAULT_ORIENTATION, isValidOrientation, orientationFaces } from "../core/orientation.js";
 import { createEmptyData, validateAppData, cloneAppData, LIST_MODES } from "./schema.js";
@@ -215,14 +215,18 @@ export function createDataStore({ storage, random = randomToken }) {
     return { ok: Object.keys(errors).length === 0, errors, name };
   }
 
-  const fromDraft = (draft, name) => ({
-    groupId: draft.groupId,
-    name,
-    command: String(draft.command),
-    comment: String(draft.comment ?? ""),
-    status: draft.status,
-    initial: structuredClone(draft.initial),
-  });
+  const fromDraft = (draft, name) => {
+    const initial = structuredClone(draft.initial);
+    initial.command = canonicalizeCommandAliases(String(initial.command ?? ""));
+    return {
+      groupId: draft.groupId,
+      name,
+      command: canonicalizeCommandAliases(String(draft.command)),
+      comment: String(draft.comment ?? ""),
+      status: draft.status,
+      initial,
+    };
+  };
 
   function commitAlgorithmChange(mutate) {
     const locked = lockedResult();
@@ -411,6 +415,10 @@ export function createDataStore({ storage, random = randomToken }) {
       return { ok: false, kind: "invalid", error: "復元データの整合性を確認できません。", details: validation.errors };
     }
     const candidate = cloneAppData(data);
+    for (const algorithm of candidate.algorithms) {
+      algorithm.command = canonicalizeCommandAliases(algorithm.command);
+      algorithm.initial.command = canonicalizeCommandAliases(algorithm.initial.command);
+    }
     const result = storage.save(candidate, { force });
     if (!result.ok) {
       return { ok: false, kind: "save", error: `復元データを保存できませんでした。${result.error.message}` };

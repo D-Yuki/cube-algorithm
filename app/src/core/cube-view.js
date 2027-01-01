@@ -36,7 +36,7 @@ export function createCubeView() {
     },
     // container に3Dプレイヤーを追加する。読み込み・生成に失敗した場合は reject する。
     // 読み込み中に dispose された場合は何も追加しない。
-    async load(container, { alg = "", setupAlg = INITIAL_ORIENTATION_ALG } = {}) {
+    async load(container, { alg = "", setupAlg = INITIAL_ORIENTATION_ALG, waitForPuzzle = true } = {}) {
       const twistyModule = await Promise.race([import("cubing/twisty"), disposedPromise.then(() => null)]);
       if (!twistyModule || disposed) return;
       // WebGL が使えない環境では真っ白なまま放置せず、失敗として扱う（呼び出し側がエラー表示する）
@@ -56,8 +56,9 @@ export function createCubeView() {
       player = created;
       created.addEventListener("pointerdown", onDragStart, { capture: true });
       container.append(created);
-      // 3Dオブジェクトの生成完了を待つ
-      await Promise.race([created.experimentalCurrentThreeJSPuzzleObject(), disposedPromise]);
+      if (waitForPuzzle) {
+        await Promise.race([created.experimentalCurrentThreeJSPuzzleObject(), disposedPromise]);
+      }
     },
     setPlaybackAlg(alg) {
       if (disposed || !player) return false;
