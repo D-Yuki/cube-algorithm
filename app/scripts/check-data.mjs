@@ -69,13 +69,13 @@ const eq = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
     const top = thumbnailCellMap("top", orientation);
     const cube = thumbnailCellMap("cube", orientation);
     return top.length === 21 && new Set(top.map((item) => item.stickerIndex)).size === 21
-      && cube.length === 33 && new Set(cube.map((item) => item.stickerIndex)).size === 33
-      && eq(cube.filter((item) => item.rear).map(({ face, row }) => [face, row]), [["B", 0], ["L", 0], ["B", 0], ["L", 0], ["B", 0], ["L", 0]]);
+      && cube.length === 27 && new Set(cube.map((item) => item.stickerIndex)).size === 27
+      && cube.every(({ face }) => ["U", "F", "R"].includes(face));
   });
   check("サムネイル方向: 上下左右の四半回転で24方向を網羅し往復操作で復帰", seen.size === 24
     && ALL_ORIENTATIONS.every((orientation) => seen.has(`${orientation.top},${orientation.front}`))
     && eq(fourUps, DEFAULT_ORIENTATION) && eq(horizontalRoundTrip, DEFAULT_ORIENTATION));
-  check("サムネイル表示セル: 24方向すべてで上面21・立体33・奥側上段6を一意に対応", allViewsValid);
+  check("サムネイル表示セル: 24方向すべてで上面21・立体27を一意に対応し背面帯を描画しない", allViewsValid);
 }
 
 {
@@ -86,12 +86,16 @@ const eq = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
   const visible = thumbnailColorsForView(colors.map((color) => color === 0 ? THUMBNAIL_GRAY : color), DEFAULT_ORIENTATION);
   const topSvg = renderThumbnailSvg({ kind: "top", colors, orientation: DEFAULT_ORIENTATION });
   const cubeSvg = renderThumbnailSvg({ kind: "cube", colors, orientation: DEFAULT_ORIENTATION });
+  const topMap = thumbnailCellMap("top", DEFAULT_ORIENTATION);
+  const topCorners = [[0, 0], [4, 0], [0, 4], [4, 4]];
+  const transparentCorners = topCorners.every(([x, y]) => !topMap.some((item) => item.x === x && item.y === y));
   check("サムネイル色操作: 全色/全グレー/指定色・センターを含む任意セルの塗替え", selected?.every((color, index) => color === 0 || color === 3 || color === THUMBNAIL_GRAY)
     && gray?.every((color) => color === THUMBNAIL_GRAY) && painted?.[4] === THUMBNAIL_GRAY && colors[4] === 4
     && visible?.length === 54 && visible.includes(THUMBNAIL_GRAY));
-  check("サムネイルSVG: 21/33図を生成し全セルを黒枠で描画、白とグレーも保持", (topSvg.match(/<rect /g) ?? []).length === 21
-    && (cubeSvg.match(/<polygon /g) ?? []).length === 27 && (cubeSvg.match(/<rect /g) ?? []).length === 6
-    && !topSvg.includes("fill=\"#ffffff\" stroke=\"none\"") && (cubeSvg.match(/stroke=\"#000000\"/g) ?? []).length === 33);
+  check("サムネイルSVG: 上面21/立体27ステッカーのみを描画し四隅を透明化、白ステッカーの黒枠を維持", (topSvg.match(/<rect /g) ?? []).length === 21
+    && (cubeSvg.match(/<polygon /g) ?? []).length === 27 && (cubeSvg.match(/<rect /g) ?? []).length === 0
+    && transparentCorners && !topSvg.includes("<rect x=\"0\" y=\"0\"") && (topSvg.match(/stroke=\"#000000\"/g) ?? []).length === 21
+    && (cubeSvg.match(/stroke=\"#000000\"/g) ?? []).length === 27 && cubeSvg.includes('viewBox="46.4 26.4 121.2 97.2"'));
 }
 
 {

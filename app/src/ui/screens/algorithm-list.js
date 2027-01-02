@@ -47,6 +47,7 @@ function buildThumbnailRow(a, { fromPath, rerender }) {
   resolveThumbnailCached(group, a, store.getSettings().orientation).then((result) => {
     if (!image.isConnected) return;
     if (result.ok && result.svg) {
+      image.dataset.kind = result.settings.kind;
       const svg = createThumbnailSvg(result.svg);
       if (svg) image.replaceChildren(svg);
       else image.replaceChildren(el("span", "thumbnail-placeholder", "表示できません"));

@@ -223,6 +223,14 @@ try {
     envelope.data.algorithms.find((algorithm) => algorithm.id === "tmp-a1").command = "R2 U R2' U R U2 R2";
     seedText = JSON.stringify(envelope);
   }
+  const hiddenColorFixture = Array.from({ length: 54 }, (_, index) => index % 6);
+  if (thumbnailOnly) {
+    const envelope = JSON.parse(seedText);
+    envelope.data.algorithms.find((algorithm) => algorithm.id === "tmp-a2").thumbnail = {
+      kind: "cube", colorMode: { mode: "all", colors: [] }, orientation: null, colors: hiddenColorFixture,
+    };
+    seedText = JSON.stringify(envelope);
+  }
   const seedSource = `(()=>{if(location.origin===${q(new URL(base).origin)})localStorage.setItem(${q(SEED_STORAGE_KEY)},${q(seedText)})})()`;
   let seedScriptId = (await send("Page.addScriptToEvaluateOnNewDocument", { source: seedSource })).result.identifier;
 
@@ -264,13 +272,18 @@ try {
       const renderState = await ev(`(()=>({rows:document.querySelectorAll('.thumbnail-cell').length,svgs:document.querySelectorAll('.thumbnail-list svg').length,
         errors:document.querySelectorAll('.thumbnail-list .thumbnail-error').length,players:document.querySelectorAll('twisty-player').length,
         blockedResources:performance.getEntriesByType('resource').map(entry=>entry.name).filter(name=>/search-worker|twips_wasm|solver/i.test(name)).length,
+        imageRatio:(()=>{const image=document.querySelector('.thumbnail-image[data-kind="cube"]');const box=image?.getBoundingClientRect();return box?.height?box.width/box.height:0})(),
+        svgRatio:(()=>{const viewBox=document.querySelector('.thumbnail-list svg')?.viewBox.baseVal;return viewBox?.height?viewBox.width/viewBox.height:0})(),
+        svgFill:(()=>{const image=document.querySelector('.thumbnail-image[data-kind="cube"]')?.getBoundingClientRect();const svg=document.querySelector('.thumbnail-list svg')?.getBoundingClientRect();return image&&svg?{width:svg.width/image.width,height:svg.height/image.height}:null})(),
         renderMs:Math.round(performance.now()-window.__thumbnailRenderStart)}))()`);
       await ev("window.__thumbnailSortStart=performance.now();document.querySelector('[data-role=sort-name]').click();true");
       const sorted = await waitForSvgs(count);
       const sortState = await ev(`({ms:Math.round(performance.now()-window.__thumbnailSortStart),rows:document.querySelectorAll('.thumbnail-cell').length,svgs:document.querySelectorAll('.thumbnail-list svg').length})`);
       check(`Thumbnail performance ${count}件を実SVGで描画しPlayer/solver資源なし`, rendered && sorted
         && renderState.rows === count && renderState.svgs === count && renderState.errors === 0 && renderState.players === 0
-        && renderState.blockedResources === 0 && renderState.renderMs < 30000 && sortState.rows === count && sortState.svgs === count && sortState.ms < 15000,
+        && renderState.blockedResources === 0 && Math.abs(renderState.imageRatio - 101 / 81) < 0.02
+        && Math.abs(renderState.svgRatio - 101 / 81) < 0.02 && renderState.svgFill?.width >= 0.99 && renderState.svgFill?.height >= 0.99
+        && renderState.renderMs < 30000 && sortState.rows === count && sortState.svgs === count && sortState.ms < 15000,
       { ...renderState, sortMs: sortState.ms });
     }
 
@@ -309,7 +322,7 @@ try {
       status:document.querySelectorAll('.thumbnail-list [data-role=status]').length,links:[...document.querySelectorAll('.thumbnail-list [data-role=thumbnail],.thumbnail-list [data-role=algo-name]')].every(link=>link.href.includes('#/play/')),
       players:document.querySelectorAll('twisty-player').length,hash:location.hash,listMode:JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)})).data.settings.listMode}})()`);
     check("Thumbnail 図示一覧は4列・名前/状況/再生リンクのみで3D Playerを作らない", listState.rows === 12 && listState.columns === 4
-      && listState.forbidden === 0 && listState.noFigure === 12 && listState.status === 12 && listState.links && listState.players === 0 && listState.hash === "#/all", listState);
+      && listState.forbidden === 0 && listState.noFigure === 11 && listState.status === 12 && listState.links && listState.players === 0 && listState.hash === "#/all", listState);
 
     const viewportResults = [];
     for (const width of [320, 360, 390, 412]) {
@@ -319,6 +332,11 @@ try {
     }
     check("Thumbnail 320/360/390/412pxで4列を維持し横はみ出しなし", viewportResults.every((item) => item.columns === 4 && item.scroll <= item.client), viewportResults);
     await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 740, deviceScaleFactor: 2, mobile: true });
+
+    const layoutState = await ev(`(()=>{const firstName=document.querySelector('.thumbnail-name');firstName.textContent='VERY_LONG_ALGORITHM_NAME_'.repeat(8);const cells=[...document.querySelectorAll('.thumbnail-cell')];const measurements=cells.map(cell=>{const image=cell.querySelector('.thumbnail-image').getBoundingClientRect();const name=cell.querySelector('.thumbnail-name');const nameBox=name.getBoundingClientRect();const status=cell.querySelector('[data-role=status]').getBoundingClientRect();const style=getComputedStyle(name);return {top:cell.getBoundingClientRect().top,bottom:cell.getBoundingClientRect().bottom,imageName:nameBox.top-image.bottom,nameStatus:status.top-nameBox.bottom,statusHeight:status.height,nameFits:name.scrollWidth<=name.clientWidth&&name.scrollHeight<=name.clientHeight+1,minHeight:style.minHeight,display:style.display,overflowWrap:style.overflowWrap}});const rows=[];for(const item of measurements){let row=rows.find(value=>Math.abs(value.top-item.top)<1);if(!row)rows.push(row={top:item.top,bottom:item.bottom});else row.bottom=Math.max(row.bottom,item.bottom)}return {measurements,rows,rowGap:rows.length>1?rows[1].top-rows[0].bottom:null}})()`);
+    check("Thumbnail 一覧は図/名前/状況を2px間隔、状況24px、行間16pxで配置し長い名前を折り返す", layoutState.measurements.length === 12
+      && layoutState.measurements.every(item=>Math.abs(item.imageName-2)<1&&Math.abs(item.nameStatus-2)<1&&Math.abs(item.statusHeight-24)<1&&item.nameFits&&item.minHeight==='auto'&&item.display==='block'&&item.overflowWrap==='anywhere')
+      && Math.abs(layoutState.rowGap-16)<1, layoutState);
 
     const sortState = await ev(`(()=>{const ids=()=>[...document.querySelectorAll('.thumbnail-cell')].map(row=>row.dataset.id);const free=ids();document.querySelector('[data-role=sort-name]').click();const name=ids();const names=[...document.querySelectorAll('.thumbnail-cell')].map(row=>row.querySelector('.thumbnail-name').textContent);document.querySelector('[data-role=sort-status]').click();const status=[...document.querySelectorAll('.thumbnail-cell')].map(row=>{const button=row.querySelector('[data-role=status]');return button.classList.contains('status-none')?0:button.classList.contains('status-learning')?1:2});document.querySelector('[data-role=sort-free]').click();return {free,name,nameSorted:names.every((value,index)=>!index||names[index-1].localeCompare(value,'ja')<=0),statusSorted:status.every((value,index)=>!index||status[index-1]<=value),freeRestored:JSON.stringify(ids())===JSON.stringify(free)}})()`);
     check("Thumbnail 自由順/名前順/習得状況順が利用でき、自由順へ戻せる", sortState.nameSorted && sortState.statusSorted && sortState.freeRestored, sortState);
@@ -367,36 +385,47 @@ try {
     await click("[data-role=thumbnail-panel-paint]");
     await click("[data-role=thumbnail-paint-6]");
     await waitFor("!!document.querySelector('[data-role=thumbnail-editor-svg]')");
-    const rearIndexes = await ev(`import('/src/core/thumbnail.js').then(module=>module.thumbnailCellMap('cube').filter(cell=>cell.rear).map(cell=>cell.stickerIndex))`);
-    await ev(`(async()=>{for(const index of ${q(rearIndexes)}){const cell=document.querySelector('[data-role=thumbnail-editor-svg] [data-sticker-index="'+index+'"]');if(!cell)throw new Error('rear sticker missing: '+index);cell.dispatchEvent(new MouseEvent('click',{bubbles:true}));await new Promise(resolve=>setTimeout(resolve,0))}return true})()`);
+    const displayedIndexes = await ev(`import('/src/core/thumbnail.js').then(module=>module.thumbnailCellMap('cube').map(cell=>cell.stickerIndex))`);
+    const hiddenIndexes = Array.from({ length: 54 }, (_, index) => index).filter(index => !displayedIndexes.includes(index));
+    const editorCells = await ev(`(()=>{const svg=document.querySelector('[data-role=thumbnail-editor-svg]');const box=svg.getBoundingClientRect();return {polygons:svg.querySelectorAll('polygon').length,rectangles:svg.querySelectorAll('rect').length,editCells:svg.querySelectorAll('[data-sticker-index]').length,ratio:box.height?box.width/box.height:0,previewRatio:(()=>{const preview=svg.parentElement.getBoundingClientRect();return preview.height?preview.width/preview.height:0})()}})()`);
+    check("Thumbnail 立体設定previewは27マスのみ編集可能で投影比のまま表示枠を使う", editorCells.polygons === 27 && editorCells.rectangles === 0
+      && editorCells.editCells === 27 && Math.abs(editorCells.ratio-101/81)<0.02 && Math.abs(editorCells.previewRatio-101/81)<0.02, editorCells);
+    const paintedStickerIndex = displayedIndexes[0];
+    await ev(`(()=>{const cell=document.querySelector('[data-role=thumbnail-editor-svg] [data-sticker-index="${paintedStickerIndex}"]');if(!cell)throw new Error('visible sticker missing');cell.dispatchEvent(new MouseEvent('click',{bubbles:true}));return true})()`);
     await click("[data-role=thumbnail-panel-reset]");
     await click("[data-role=thumbnail-regenerate]");
     const regeneratePrompt = await ev(`!document.querySelector('[data-role=thumbnail-regenerate-confirm]').hidden`);
     await click("[data-role=thumbnail-regenerate-cancel]");
     await waitFor("!!document.querySelector('[data-role=thumbnail-editor-svg]')");
-    const retainedRearFill = await ev(`(()=>${q(rearIndexes)}.map(index=>document.querySelector('[data-role=thumbnail-editor-svg] [data-sticker-index="'+index+'"]')?.getAttribute('fill')))()`);
+    const retainedPaintFill = await ev(`document.querySelector('[data-role=thumbnail-editor-svg] [data-sticker-index="${paintedStickerIndex}"]')?.getAttribute('fill')`);
     await click("[data-role=thumbnail-reset-all]");
     const resetPrompt = await ev(`!document.querySelector('[data-role=thumbnail-regenerate-confirm]').hidden`);
     await click("[data-role=thumbnail-regenerate-cancel]");
     await waitFor("!!document.querySelector('[data-role=thumbnail-editor-svg]')");
-    const retainedAfterResetCancel = await ev(`(()=>${q(rearIndexes)}.map(index=>document.querySelector('[data-role=thumbnail-editor-svg] [data-sticker-index="'+index+'"]')?.getAttribute('fill')))()`);
+    const retainedAfterResetCancel = await ev(`document.querySelector('[data-role=thumbnail-editor-svg] [data-sticker-index="${paintedStickerIndex}"]')?.getAttribute('fill')`);
     check("Thumbnail 再生成と全設定リセットは手塗り色を確認し、キャンセルで保持", regeneratePrompt && resetPrompt
-      && retainedRearFill.length === 6 && retainedRearFill.every((fill) => fill === "#808080")
-      && retainedAfterResetCancel.length === 6 && retainedAfterResetCancel.every((fill) => fill === "#808080"), { regeneratePrompt, resetPrompt, retainedRearFill, retainedAfterResetCancel });
+      && retainedPaintFill === "#808080" && retainedAfterResetCancel === "#808080", { regeneratePrompt, resetPrompt, retainedPaintFill, retainedAfterResetCancel });
     const beforeConfirm = await ev(`JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)})).data.algorithms.some(algorithm=>algorithm.name==='サムネイル試験')`);
     await click("[data-role=thumbnail-confirm]");
     const parentDraft = await ev(`({hash:location.hash,name:document.querySelector('[data-role=name]')?.value,stored:JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)})).data.algorithms.some(algorithm=>algorithm.name==='サムネイル試験')})`);
     await click("[data-role=save]");
-    const persistedPaint = await ev(`(()=>{const data=JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)})).data;const algorithm=data.algorithms.find(item=>item.name==='サムネイル試験');return {thumbnail:algorithm?.thumbnail,rear:${q(rearIndexes)}.map(index=>algorithm?.thumbnail?.colors?.[index]),count:data.algorithms.length}})()`);
-    check("Thumbnail rear sixマスの個別塗りは親フォーム確定まで未保存、保存後54色へ反映", !beforeConfirm
+    const persistedPaint = await ev(`(()=>{const data=JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)})).data;const algorithm=data.algorithms.find(item=>item.name==='サムネイル試験');return {thumbnail:algorithm?.thumbnail,colors:algorithm?.thumbnail?.colors,hidden:${q(hiddenIndexes)}.map(index=>algorithm?.thumbnail?.colors?.[index]),count:data.algorithms.length}})()`);
+    check("Thumbnail 手順設定画面から親フォームへ確定し、全54色の編集データを保存", !beforeConfirm
       && parentDraft.hash.startsWith("#/new?") && parentDraft.name === "サムネイル試験" && !parentDraft.stored
-      && persistedPaint.thumbnail?.kind === "cube" && persistedPaint.rear.length === 6 && persistedPaint.rear.every((color) => color === 6),
-    { beforeConfirm, parentDraft, rear: persistedPaint.rear, count: persistedPaint.count });
+      && persistedPaint.thumbnail?.kind === "cube" && persistedPaint.colors.length === 54
+      && persistedPaint.colors[paintedStickerIndex] === 6 && persistedPaint.colors.every((color)=>Number.isInteger(color)&&color>=0&&color<=6),
+    { beforeConfirm, parentDraft, colors: persistedPaint.colors?.length, paintedStickerIndex, count: persistedPaint.count });
 
     await setHash("#/edit/tmp-a2?from=%2Fall");
     await setInput("[data-role=name]", "編集draft保持");
     await click("[data-role=thumbnail-settings-link]");
     await click("[data-role=thumbnail-individual]");
+    await click("[data-role=thumbnail-panel-paint]");
+    await click("[data-role=thumbnail-paint-6]");
+    await waitFor("!!document.querySelector('[data-role=thumbnail-editor-svg]')");
+    const seededEditorState = await ev(`(()=>({cells:document.querySelectorAll('[data-role=thumbnail-editor-svg] [data-sticker-index]').length,polygons:document.querySelectorAll('[data-role=thumbnail-editor-svg] polygon').length,rectangles:document.querySelectorAll('[data-role=thumbnail-editor-svg] rect').length}))()`);
+    const seededVisibleIndex = await ev(`document.querySelector('[data-role=thumbnail-editor-svg] [data-sticker-index]')?.getAttribute('data-sticker-index')`);
+    await ev(`(()=>{const cell=document.querySelector('[data-role=thumbnail-editor-svg] [data-sticker-index="${seededVisibleIndex}"]');cell.dispatchEvent(new MouseEvent('click',{bubbles:true}));return true})()`);
     await click("[data-role=back]");
     const guardVisible = await ev(`!document.querySelector('[data-role=thumbnail-leave-confirm]').hidden`);
     await click("[data-role=thumbnail-keep]");
@@ -404,9 +433,12 @@ try {
     await click("[data-role=back]");
     await click("[data-role=thumbnail-discard]");
     const returnedDraft = await ev(`({hash:location.hash,name:document.querySelector('[data-role=name]')?.value,stored:JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)})).data.algorithms.find(algorithm=>algorithm.id==='tmp-a2').name})`);
-    check("Thumbnail 戻る時の未保存確認で維持を選べ、破棄後も親フォームdraftは保持", guardVisible && remained
-      && returnedDraft.hash.startsWith("#/edit/tmp-a2?") && returnedDraft.name === "編集draft保持" && returnedDraft.stored !== returnedDraft.name,
-    { guardVisible, remained, returnedDraft });
+    const retainedSeedColors = await ev(`JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)})).data.algorithms.find(algorithm=>algorithm.id==='tmp-a2').thumbnail.colors`);
+    check("Thumbnail 27セル編集と未保存破棄で、保存済み54色（非表示色を含む）を維持", guardVisible && remained
+      && seededEditorState.cells === 27 && seededEditorState.polygons === 27 && seededEditorState.rectangles === 0
+      && returnedDraft.hash.startsWith("#/edit/tmp-a2?") && returnedDraft.name === "編集draft保持" && returnedDraft.stored !== returnedDraft.name
+      && JSON.stringify(retainedSeedColors) === JSON.stringify(hiddenColorFixture),
+    { guardVisible, remained, returnedDraft, seededEditorState, retainedColors: retainedSeedColors });
     await click("[data-role=cancel]");
     await click("[data-role=discard]");
     check("Thumbnail ブラウザーconsole/ページ例外なし", pageErrors.length === 0, pageErrors);

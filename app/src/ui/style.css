@@ -496,16 +496,17 @@ body {
 .thumbnail-list {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space);
+  column-gap: var(--space);
+  row-gap: 16px;
   border-top: 0;
 }
 
 .thumbnail-cell {
   display: grid;
-  grid-template-rows: auto minmax(36px, auto) auto;
+  grid-template-rows: auto auto auto;
   align-content: start;
   min-width: 0;
-  gap: 4px;
+  gap: 2px;
 }
 
 .thumbnail-image {
@@ -515,9 +516,13 @@ body {
   aspect-ratio: 1;
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--c-line-soft);
+  border: 0;
   color: var(--c-sub);
   text-decoration: none;
+}
+
+.thumbnail-image[data-kind="cube"] {
+  aspect-ratio: 101 / 81;
 }
 
 .thumbnail-image svg {
@@ -542,24 +547,21 @@ body {
 }
 
 .thumbnail-name {
-  display: -webkit-box;
+  display: block;
   min-width: 0;
-  min-height: 36px;
-  overflow: hidden;
   color: var(--c-fg);
   font-size: var(--fs-small);
   font-weight: 700;
   line-height: 1.4;
   overflow-wrap: anywhere;
   text-decoration: none;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 
 .thumbnail-cell .status-btn {
   width: 100%;
   min-width: 0;
-  min-height: 30px;
+  height: 24px;
+  min-height: 24px;
   padding: 0 2px;
 }
 
@@ -624,7 +626,10 @@ body {
   width: min(100%, 360px);
   aspect-ratio: 1;
   margin: 0 auto var(--space);
-  border: 1px solid var(--c-line-soft);
+}
+
+.thumbnail-editor-preview[data-kind="cube"] {
+  aspect-ratio: 101 / 81;
 }
 
 .thumbnail-editor-preview svg {

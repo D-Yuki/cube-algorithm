@@ -199,10 +199,6 @@ export function thumbnailCellMap(kind, orientation = DEFAULT_ORIENTATION) {
       }
     }
   }
-  for (let column = 0; column < 3; column++) {
-    cells.push({ ...gridCell("B", 0, column, 0, 0, stickerIndexes), x: 43 + column * 16, y: 138, width: 16, height: 16, rear: true });
-    cells.push({ ...gridCell("L", 0, column, 0, 0, stickerIndexes), x: 111 + column * 16, y: 138, width: 16, height: 16, rear: true });
-  }
   return cells;
 }
 
@@ -211,7 +207,7 @@ export function renderThumbnailSvg({ kind, colors, orientation = DEFAULT_ORIENTA
   if (!THUMBNAIL_KINDS.includes(kind) || !Array.isArray(colors) || colors.length !== 54 || !colors.every(isPaletteColor)) return "";
   const displayColors = applyThumbnailColorMode(colors, colorMode);
   const cells = thumbnailCellMap(kind, orientation);
-  if (!displayColors || cells.length !== (kind === "top" ? 21 : 33)) return "";
+  if (!displayColors || cells.length !== (kind === "top" ? 21 : 27)) return "";
   const shapes = cells.map((item) => {
     const fill = THUMBNAIL_PALETTE[displayColors[item.stickerIndex]].hex;
     const interaction = `data-sticker-index="${item.stickerIndex}"${interactive ? ` role="button" tabindex="0" aria-label="${item.face}面 ${item.row + 1}行 ${item.column + 1}列"` : ""}`;
@@ -222,8 +218,8 @@ export function renderThumbnailSvg({ kind, colors, orientation = DEFAULT_ORIENTA
     const strokeWidth = kind === "top" ? 0.035 : 1.2;
     return `<rect ${interaction} x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" fill="${fill}" stroke="#000000" stroke-width="${strokeWidth}"/>`;
   }).join("");
-  const viewBox = kind === "top" ? "0 0 5 5" : "0 0 190 160";
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" role="img" aria-label="キューブのサムネイル"><title>キューブのサムネイル</title>${shapes}</svg>`;
+  const viewBox = kind === "top" ? "0 0 5 5" : "46.4 26.4 121.2 97.2";
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="キューブのサムネイル"><title>キューブのサムネイル</title>${shapes}</svg>`;
 }
 
 export async function generateThumbnailColors(algorithm, orientation = DEFAULT_ORIENTATION) {

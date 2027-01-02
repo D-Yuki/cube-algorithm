@@ -136,6 +136,7 @@ export function renderThumbnailSettings(main, { id, backHash }) {
 
     const preview = el("div", "thumbnail-editor-preview");
     preview.dataset.role = "thumbnail-preview";
+    preview.dataset.kind = settings.kind;
     const previewStatus = el("p", "thumbnail-preview-status", settings.kind === "none" ? "サムネイルなし" : "生成中");
     previewStatus.dataset.role = "thumbnail-preview-status";
     preview.append(previewStatus);
