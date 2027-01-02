@@ -94,9 +94,10 @@ ChatGPTで設計・指示を作成し、VSCodeのGitHub Copilotで実装、利�
 - STEP1実装範囲: group標準/手順個別設定、schema v1無書込migrationとv2保存、JSON backup v1/v2互換、初期状態3方式からの色生成、21/33セル写像、24方向回転、表示色/セル塗替え、SVG生成。自動生成はKPatternを使い、solver実行とTwistyPlayer生成は行わない。
 - buildは成功したが、既存のIIFE output name警告と500kB超chunk警告が出力された。今回のSTEP1ではbuild設定・依存を変更していない。
 - [x] STEP2: 図示一覧、グループ標準設定、専用「サムネイルの設定」画面、フォームdraft連携を実装。`node scripts/check-targeted-ui.mjs --thumbnail-only` 12/12 PASS。4列の320/360/390/412px表示、group設定、4項目の単一展開、rear 6マスpaint、再生成/全設定リセットの確認、保存・離脱guardを確認。
-- [ ] STEP3: 公開検証中。`npm.cmd run check:data` 407/407、`node scripts/check-targeted-ui.mjs --thumbnail-only` 12/12、SVG performance suite、Pagesサブパスproduction build、PWA suite 7/7 PASS。ユーザー実行の全UI回帰は`app/update2-ui-final2.log`で909/909 PASS、NG 0。
+- [ ] STEP3: 公開環境の基本検証済み・Android実機確認待ち。`npm.cmd run check:data` 407/407、SVG performance suite、Pagesサブパスproduction build、公開PWA suite 7/7 PASS。ユーザー実行の全UI回帰は`app/update2-ui-final2.log`で909/909 PASS、NG 0。
 - 全UI回帰前に、schema v2保存に必要なgroup/algorithm thumbnailを既存localStorage fixtureへ追加し、schema version期待値を`SCHEMA_VERSION`へ合わせた。STEP5-5は表示モード切替で製品が並び替えを解除する仕様に合わせ、テストで再有効化してハンドルと完了状態を検証する。単独runner案は`EXPECTED_FACES`のscopeを壊したため全撤回し、既存suiteの全検証を維持した状態で909/909を確認。検証条件の削除・skip・緩和なし。schema v1の読み込みmigrationとbackup互換テストは維持。
-- Android実機確認は未実施。公開後のサムネイル表示・編集・3D再生・PWA基本動作を確認し、Android確認はユーザー実施後に記録する。STEP3は公開環境確認とAndroid実機確認後に完了とする。
+- 公開URLではrelease commitのbuild hash一致、thumbnail表示・group標準/手順個別設定の保存、一覧から3D再生への遷移と実描画を確認。公開PWA suite 7/7 PASS（44資産precache、offline reload/data保持、offline manual preview/player）。`--thumbnail-only`をPages subpathへ直接向けた実行は、runner内の`/src/ui/nav-guard.js`絶対importで停止したため、隔離UI browserで表示・編集・再生を別途確認した。
+- Android実機確認は未実施。STEP3はAndroid実機確認後に完了とする。
 
 ## 方針
 HTML/CSS/JavaScriptを基本とし、必要に応じnpmとビルドツールを採用する。技術構成・再利用コード・ファイル構成案・注意事項は TECHNICAL_DESIGN.md を参照する（承認までは案）。各段階でテスト結果、未解決事項、変更ファイルを記録し、確認後にGitコミットする。未実施テストを成功扱いしない。
