@@ -8,6 +8,7 @@
 import { canonicalizeCommandAliases, parseCommand } from "../core/notation.js";
 import { FACES, isValidColorLayout, hasNineOfEach, rotateColorsToCenters, solvedColors } from "../core/cube-colors.js";
 import { DEFAULT_ORIENTATION, isValidOrientation, orientationFaces } from "../core/orientation.js";
+import { createDefaultThumbnailSettings, cloneThumbnailSettings, cloneThumbnailOverride, isValidThumbnailSettings, isValidThumbnailOverride } from "../core/thumbnail.js";
 import { createEmptyData, validateAppData, cloneAppData, LIST_MODES } from "./schema.js";
 import { generateId, randomToken } from "./id.js";
 
@@ -71,7 +72,7 @@ export function createDataStore({ storage, random = randomToken }) {
 
   // ---- グループ ----
   function listGroups() {
-    return working.groups.map((g) => ({ ...g, count: working.algorithms.filter((a) => a.groupId === g.id).length }));
+    return working.groups.map((g) => ({ ...structuredClone(g), count: working.algorithms.filter((a) => a.groupId === g.id).length }));
   }
 
   const getGroup = (id) => listGroups().find((g) => g.id === id) ?? null;
@@ -93,7 +94,7 @@ export function createDataStore({ storage, random = randomToken }) {
     const v = validateName(raw, null);
     if (!v.ok) return v;
     const id = generateId("g", usedIds(), random);
-    const r = commitGroupChange((d) => d.groups.push({ id, name: v.name }));
+    const r = commitGroupChange((d) => d.groups.push({ id, name: v.name, thumbnail: createDefaultThumbnailSettings() }));
     return r.ok ? { ok: true, id } : r;
   }
 
@@ -151,10 +152,25 @@ export function createDataStore({ storage, random = randomToken }) {
     return r.ok ? { ok: true, changed: true } : r;
   }
 
+  function setGroupThumbnailSettings(id, settings) {
+    const locked = lockedResult();
+    if (locked) return locked;
+    if (!working.groups.some((group) => group.id === id)) return { ok: false, kind: "validation", error: "グループが見つかりません。" };
+    if (!isValidThumbnailSettings(settings)) return { ok: false, kind: "validation", error: "グループのサムネイル設定が不正です。" };
+    const next = cloneThumbnailSettings(settings);
+    const current = working.groups.find((group) => group.id === id).thumbnail;
+    if (JSON.stringify(current) === JSON.stringify(next)) return { ok: true, changed: false };
+    const result = commitGroupChange((data) => {
+      const group = data.groups.find((item) => item.id === id);
+      if (group) group.thumbnail = cloneThumbnailSettings(next);
+    });
+    return result.ok ? { ok: true, changed: true } : result;
+  }
+
   // ---- 手順 ----
   const countAlgorithms = () => working.algorithms.length;
 
-  const withGroupName = (a) => ({ ...a, groupName: working.groups.find((g) => g.id === a.groupId)?.name ?? "" });
+  const withGroupName = (a) => ({ ...a, thumbnail: cloneThumbnailOverride(a.thumbnail), groupName: working.groups.find((g) => g.id === a.groupId)?.name ?? "" });
 
   // sort: "free"（自由順）| "name"（名前順）| "status"（習得状況順。同一状況内は自由順）。
   // 自由順の元配列は並び替えない（コピーに対して並べ替える）。
@@ -212,6 +228,7 @@ export function createDataStore({ storage, random = randomToken }) {
       const colors = draft.initial.colors ?? solvedColors();
       if (!isValidColorLayout(colors) || !hasNineOfEach(colors)) errors.initial = "初期状態の色配置が不正です（各色は9マスずつ必要です）。";
     }
+    if (Object.hasOwn(draft, "thumbnail") && !isValidThumbnailOverride(draft.thumbnail)) errors.thumbnail = "個別サムネイル設定が不正です。";
     return { ok: Object.keys(errors).length === 0, errors, name };
   }
 
@@ -256,7 +273,7 @@ export function createDataStore({ storage, random = randomToken }) {
     const v = validateAlgorithm(draft, null);
     if (!v.ok) return { ...v, kind: "validation", error: Object.values(v.errors)[0] };
     const id = generateId("a", usedIds(), random);
-    const algorithm = { id, ...fromDraft(draft, v.name) };
+    const algorithm = { id, ...fromDraft(draft, v.name), thumbnail: Object.hasOwn(draft, "thumbnail") ? cloneThumbnailOverride(draft.thumbnail) : null };
     const r = commitAlgorithmChange((d) => d.algorithms.push(structuredClone(algorithm)));
     return r.ok ? { ok: true, id } : r;
   }
@@ -271,9 +288,27 @@ export function createDataStore({ storage, random = randomToken }) {
     const algorithm = { id, ...fromDraft(draft, v.name) };
     const r = commitAlgorithmChange((d) => {
       const index = d.algorithms.findIndex((a) => a.id === id);
-      if (index >= 0) d.algorithms[index] = structuredClone(algorithm);
+      if (index >= 0) d.algorithms[index] = {
+        ...structuredClone(algorithm),
+        thumbnail: Object.hasOwn(draft, "thumbnail") ? cloneThumbnailOverride(draft.thumbnail) : cloneThumbnailOverride(d.algorithms[index].thumbnail),
+      };
     });
     return r.ok ? { ok: true, id } : r;
+  }
+
+  function setAlgorithmThumbnailOverride(id, thumbnail) {
+    const locked = lockedResult();
+    if (locked) return locked;
+    if (!working.algorithms.some((algorithm) => algorithm.id === id)) return { ok: false, kind: "validation", error: "手順が見つかりません。" };
+    if (!isValidThumbnailOverride(thumbnail)) return { ok: false, kind: "validation", error: "個別サムネイル設定が不正です。" };
+    const next = cloneThumbnailOverride(thumbnail);
+    const current = working.algorithms.find((algorithm) => algorithm.id === id).thumbnail;
+    if (JSON.stringify(current) === JSON.stringify(next)) return { ok: true, changed: false };
+    const result = commitAlgorithmChange((data) => {
+      const algorithm = data.algorithms.find((item) => item.id === id);
+      if (algorithm) algorithm.thumbnail = cloneThumbnailOverride(next);
+    });
+    return result.ok ? { ok: true, changed: true } : result;
   }
 
   function deleteAlgorithm(id) {
@@ -434,8 +469,9 @@ export function createDataStore({ storage, random = randomToken }) {
   return {
     getLoadError, retryLoad,
     listGroups, getGroup, addGroup, renameGroup, deleteGroup, moveGroup, reorderGroups,
+    setGroupThumbnailSettings,
     countAlgorithms, listAlgorithms, cycleStatus, moveAlgorithm, reorderAlgorithms, getAlgorithm,
-    validateAlgorithm, addAlgorithm, updateAlgorithm, deleteAlgorithm,
+    validateAlgorithm, addAlgorithm, updateAlgorithm, setAlgorithmThumbnailOverride, deleteAlgorithm,
     getSettings, validateSettings, updateSettings, getListMode, setListMode,
     getData: () => cloneAppData(working),
     restoreData,

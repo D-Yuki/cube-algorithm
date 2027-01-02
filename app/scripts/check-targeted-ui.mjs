@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { manualInvalidSeedEnvelopeText, manualSeedEnvelopeText, seedEnvelopeText, SEED_STORAGE_KEY } from "./test-data.mjs";
+import { SCHEMA_VERSION } from "../src/data/schema.js";
 
 const base = process.argv.slice(2).find((argument) => !argument.startsWith("--")) ?? "http://127.0.0.1:5174/";
 try {
@@ -18,7 +19,9 @@ const statusInvarianceOnly = process.argv.includes("--status-invariance-only");
 const step8Only = process.argv.includes("--step8-only");
 const step9Only = process.argv.includes("--step9-only");
 const pwaOnly = process.argv.includes("--pwa-only");
-const keyboardOnly = process.argv.includes("--keyboard-only") || inputModeOnly || statusInvarianceOnly || step8Only;
+const thumbnailOnly = process.argv.includes("--thumbnail-only");
+const thumbnailPerformanceOnly = process.argv.includes("--thumbnail-performance-only");
+const keyboardOnly = process.argv.includes("--keyboard-only") || inputModeOnly || statusInvarianceOnly || step8Only || thumbnailOnly || thumbnailPerformanceOnly;
 const step65Only = process.argv.includes("--step65-only");
 const step66Only = process.argv.includes("--step66-only");
 const step67Only = process.argv.includes("--step67-only");
@@ -85,6 +88,8 @@ let step7bTotal = 0;
 let step8Total = 0;
 let step9Total = 0;
 let pwaTotal = 0;
+let thumbnailTotal = 0;
+let thumbnailPerformanceTotal = 0;
 let step65Failures = 0;
 let step66Failures = 0;
 let step67Failures = 0;
@@ -94,6 +99,8 @@ let step7bFailures = 0;
 let step8Failures = 0;
 let step9Failures = 0;
 let pwaFailures = 0;
+let thumbnailFailures = 0;
+let thumbnailPerformanceFailures = 0;
 
 try {
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -175,6 +182,8 @@ try {
     const isStep8 = name.startsWith("8 ");
     const isStep9 = name.startsWith("9 ");
     const isPwa = name.startsWith("PWA ");
+    const isThumbnail = name.startsWith("Thumbnail ");
+    const isThumbnailPerformance = name.startsWith("Thumbnail performance ");
     if (isStep65) step65Total++;
     if (isStep66) step66Total++;
     if (isStep67) step67Total++;
@@ -184,8 +193,10 @@ try {
     if (isStep8) step8Total++;
     if (isStep9) step9Total++;
     if (isPwa) pwaTotal++;
-    const focusedSuite = step65Only || step66Only || step67Only || step71Only || step45FailureOnly || step7bOnly || step8Only || step9Only || pwaOnly || inputModeOnly || statusInvarianceOnly;
-    const included = (!focusedSuite || (step65Only && isStep65) || (step66Only && isStep66) || (step67Only && isStep67) || (step71Only && isStep71) || (step45FailureOnly && isStep45Failure) || (step7bOnly && isStep7b) || (step8Only && isStep8) || (step9Only && isStep9) || (pwaOnly && isPwa) || (inputModeOnly && name.startsWith("Android入力")) || (statusInvarianceOnly && name.startsWith("4-5 status invariance")));
+    if (isThumbnail) thumbnailTotal++;
+    if (isThumbnailPerformance) thumbnailPerformanceTotal++;
+    const focusedSuite = step65Only || step66Only || step67Only || step71Only || step45FailureOnly || step7bOnly || step8Only || step9Only || pwaOnly || inputModeOnly || statusInvarianceOnly || thumbnailOnly || thumbnailPerformanceOnly;
+    const included = (!focusedSuite || (step65Only && isStep65) || (step66Only && isStep66) || (step67Only && isStep67) || (step71Only && isStep71) || (step45FailureOnly && isStep45Failure) || (step7bOnly && isStep7b) || (step8Only && isStep8) || (step9Only && isStep9) || (pwaOnly && isPwa) || (inputModeOnly && name.startsWith("Android入力")) || (statusInvarianceOnly && name.startsWith("4-5 status invariance")) || (thumbnailOnly && isThumbnail && !isThumbnailPerformance) || (thumbnailPerformanceOnly && isThumbnailPerformance));
     if (!condition && included) {
       failures.push(name);
       if (isStep65) step65Failures++;
@@ -197,6 +208,8 @@ try {
       if (isStep8) step8Failures++;
       if (isStep9) step9Failures++;
       if (isPwa) pwaFailures++;
+      if (isThumbnail) thumbnailFailures++;
+      if (isThumbnailPerformance) thumbnailPerformanceFailures++;
     }
   };
 
@@ -212,6 +225,192 @@ try {
   }
   const seedSource = `(()=>{if(location.origin===${q(new URL(base).origin)})localStorage.setItem(${q(SEED_STORAGE_KEY)},${q(seedText)})})()`;
   let seedScriptId = (await send("Page.addScriptToEvaluateOnNewDocument", { source: seedSource })).result.identifier;
+
+  if (thumbnailPerformanceOnly) {
+    await navigate("#/all");
+    await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: seedScriptId });
+    const waitFor = async (expression, timeout = 12000) => {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        const result = await ev(expression);
+        if (result) return result;
+        await sleep(100);
+      }
+      return null;
+    };
+    const makePerformanceSeed = async (count, mode = "manual") => ev(`import('/src/core/cube-colors.js').then(({solvedColors})=>{
+      const envelope=JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)}));
+      const group={...envelope.data.groups[0],id:'perf-group',name:'Performance',thumbnail:{kind:'cube',colorMode:{mode:'all',colors:[]}}};
+      const tokens=['R','U','F','L','D','B','M','E','S','x','y','z'];
+      const commandFor=index=>{let value=index;const parts=[];for(let digit=0;digit<4;digit++){parts.unshift(tokens[value%tokens.length]);value=Math.floor(value/tokens.length)}return parts.join(' ')};
+      envelope.data.groups=[group];
+      envelope.data.algorithms=Array.from({length:${count}},(_,index)=>({id:'perf-a'+index,groupId:group.id,name:'Perf '+String(index).padStart(4,'0'),command:commandFor(index),comment:'',status:index%3,
+        initial:{mode:${q(mode)},command:'',colors:${q(mode)}==='manual'?solvedColors():null},thumbnail:null}));
+      envelope.data.settings.listMode='detail';
+      localStorage.setItem(${q(SEED_STORAGE_KEY)},JSON.stringify(envelope));
+      return true;
+    })`);
+    const waitForSvgs = async (count, timeout = 90000) => waitFor(`document.querySelectorAll('.thumbnail-list svg').length===${count}`, timeout);
+
+    for (const count of [100, 500, 1000]) {
+      await makePerformanceSeed(count);
+      await send("Page.reload", { ignoreCache: true });
+      await sleep(500);
+      await ev("location.hash='#/all';true");
+      await sleep(120);
+      await ev("window.__thumbnailRenderStart=performance.now();true");
+      await click("[data-role=mode-thumbnail]");
+      const rendered = await waitForSvgs(count);
+      const renderState = await ev(`(()=>({rows:document.querySelectorAll('.thumbnail-cell').length,svgs:document.querySelectorAll('.thumbnail-list svg').length,
+        errors:document.querySelectorAll('.thumbnail-list .thumbnail-error').length,players:document.querySelectorAll('twisty-player').length,
+        blockedResources:performance.getEntriesByType('resource').map(entry=>entry.name).filter(name=>/search-worker|twips_wasm|solver/i.test(name)).length,
+        renderMs:Math.round(performance.now()-window.__thumbnailRenderStart)}))()`);
+      await ev("window.__thumbnailSortStart=performance.now();document.querySelector('[data-role=sort-name]').click();true");
+      const sorted = await waitForSvgs(count);
+      const sortState = await ev(`({ms:Math.round(performance.now()-window.__thumbnailSortStart),rows:document.querySelectorAll('.thumbnail-cell').length,svgs:document.querySelectorAll('.thumbnail-list svg').length})`);
+      check(`Thumbnail performance ${count}件を実SVGで描画しPlayer/solver資源なし`, rendered && sorted
+        && renderState.rows === count && renderState.svgs === count && renderState.errors === 0 && renderState.players === 0
+        && renderState.blockedResources === 0 && renderState.renderMs < 30000 && sortState.rows === count && sortState.svgs === count && sortState.ms < 15000,
+      { ...renderState, sortMs: sortState.ms });
+    }
+
+    await makePerformanceSeed(100, "auto");
+    await send("Page.reload", { ignoreCache: true });
+    await sleep(500);
+    await ev("location.hash='#/all';true");
+    await sleep(100);
+    await ev(`(()=>{document.querySelector('[data-role=mode-thumbnail]').click();setTimeout(()=>{location.hash='#/'},0);return true})()`);
+    await sleep(2000);
+    const staleState = await ev(`({hash:location.hash,thumbnailLists:document.querySelectorAll('.thumbnail-list').length,thumbnailSvgs:document.querySelectorAll('.thumbnail-list svg').length,errors:document.querySelectorAll('[data-role=screen] .thumbnail-error').length,players:document.querySelectorAll('twisty-player').length})`);
+    check("Thumbnail performance 非同期生成中の画面離脱後に古いSVGを別画面へ適用しない", staleState.hash === "#/"
+      && staleState.thumbnailLists === 0 && staleState.thumbnailSvgs === 0 && staleState.errors === 0 && staleState.players === 0, staleState);
+  }
+
+  if (thumbnailOnly) {
+    const setHash = async (hash) => {
+      await ev(`location.hash=${q(hash)};true`);
+      await sleep(180);
+    };
+    const waitFor = async (expression, timeout = 12000) => {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        const result = await ev(expression);
+        if (result) return result;
+        await sleep(100);
+      }
+      return null;
+    };
+    await navigate("#/all");
+    await click("[data-role=mode-thumbnail]");
+    await sleep(300);
+    const listState = await ev(`(()=>{const list=document.querySelector('.thumbnail-list');return {rows:document.querySelectorAll('.thumbnail-cell').length,columns:list?getComputedStyle(list).gridTemplateColumns.split(' ').length:0,
+      forbidden:document.querySelectorAll('.thumbnail-list [data-role=edit],.thumbnail-list [data-role=drag-handle],.thumbnail-list [data-role=move-up],.thumbnail-list [data-role=move-down],.thumbnail-list [data-role=algo-moves],.thumbnail-list [data-role=algo-command]').length,
+      noFigure:[...document.querySelectorAll('.thumbnail-list [data-role=thumbnail]')].filter(link=>link.textContent==='図なし').length,
+      status:document.querySelectorAll('.thumbnail-list [data-role=status]').length,links:[...document.querySelectorAll('.thumbnail-list [data-role=thumbnail],.thumbnail-list [data-role=algo-name]')].every(link=>link.href.includes('#/play/')),
+      players:document.querySelectorAll('twisty-player').length,hash:location.hash,listMode:JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)})).data.settings.listMode}})()`);
+    check("Thumbnail 図示一覧は4列・名前/状況/再生リンクのみで3D Playerを作らない", listState.rows === 12 && listState.columns === 4
+      && listState.forbidden === 0 && listState.noFigure === 12 && listState.status === 12 && listState.links && listState.players === 0 && listState.hash === "#/all", listState);
+
+    const viewportResults = [];
+    for (const width of [320, 360, 390, 412]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 2, mobile: true });
+      await sleep(60);
+      viewportResults.push(await ev(`(()=>({client:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,columns:getComputedStyle(document.querySelector('.thumbnail-list')).gridTemplateColumns.split(' ').length}))()`));
+    }
+    check("Thumbnail 320/360/390/412pxで4列を維持し横はみ出しなし", viewportResults.every((item) => item.columns === 4 && item.scroll <= item.client), viewportResults);
+    await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 740, deviceScaleFactor: 2, mobile: true });
+
+    const sortState = await ev(`(()=>{const ids=()=>[...document.querySelectorAll('.thumbnail-cell')].map(row=>row.dataset.id);const free=ids();document.querySelector('[data-role=sort-name]').click();const name=ids();const names=[...document.querySelectorAll('.thumbnail-cell')].map(row=>row.querySelector('.thumbnail-name').textContent);document.querySelector('[data-role=sort-status]').click();const status=[...document.querySelectorAll('.thumbnail-cell')].map(row=>{const button=row.querySelector('[data-role=status]');return button.classList.contains('status-none')?0:button.classList.contains('status-learning')?1:2});document.querySelector('[data-role=sort-free]').click();return {free,name,nameSorted:names.every((value,index)=>!index||names[index-1].localeCompare(value,'ja')<=0),statusSorted:status.every((value,index)=>!index||status[index-1]<=value),freeRestored:JSON.stringify(ids())===JSON.stringify(free)}})()`);
+    check("Thumbnail 自由順/名前順/習得状況順が利用でき、自由順へ戻せる", sortState.nameSorted && sortState.statusSorted && sortState.freeRestored, sortState);
+    const firstStatus = await ev(`document.querySelector('.thumbnail-cell [data-role=status]').textContent`);
+    const beforeStatusHash = await ev("location.hash");
+    await click(".thumbnail-cell [data-role=status]");
+    const afterStatus = await ev(`({label:document.querySelector('.thumbnail-cell [data-role=status]').textContent,hash:location.hash})`);
+    check("Thumbnail 習得状況操作は既存循環で更新し画面遷移しない", afterStatus.label !== firstStatus && afterStatus.hash === beforeStatusHash, afterStatus);
+
+    await setHash("#/");
+    await click(".group-row[data-id=tmp-g1] [data-role=row-menu]");
+    await click(".group-row[data-id=tmp-g1] [data-role=group-thumbnail-open]");
+    await ev(`(()=>{const kind=document.querySelector('[data-role=group-thumbnail-kind]');kind.value='top';kind.dispatchEvent(new Event('change',{bubbles:true}));const mode=document.querySelector('[data-role=group-thumbnail-color-mode]');mode.value='selected';mode.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+    await click("[data-role=thumbnail-color-0]");
+    await click("[data-role=thumbnail-color-2]");
+    await click("[data-role=save-group-thumbnail]");
+    const groupSettings = await ev(`(()=>{const value=JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)})).data.groups.find(group=>group.id==='tmp-g1').thumbnail;return {value,panel:!!document.querySelector('[data-role=group-thumbnail-settings]')}})()`);
+    check("Thumbnail グループ標準は種類と複数選択色を明示保存", groupSettings.value.kind === "top"
+      && groupSettings.value.colorMode.mode === "selected" && JSON.stringify(groupSettings.value.colorMode.colors) === "[0,2]" && !groupSettings.panel, groupSettings);
+
+    await setHash("#/new?group=tmp-g1&from=%2Fall");
+    await setInput("[data-role=name]", "サムネイル試験");
+    await setField("[data-role=command]", "R U");
+    const formLink = await ev(`(()=>{const link=document.querySelector('[data-role=thumbnail-settings-link]');return {hash:location.hash,href:link?.getAttribute('href'),dirty:JSON.stringify(window.location.hash)}})()`);
+    await click("[data-role=thumbnail-settings-link]");
+    await sleep(250);
+    const routeCheck = await ev(`Promise.all([import('/src/ui/routes.js'),import('/src/ui/nav-guard.js')]).then(([routes,guard])=>{const route=routes.resolveRoute(${q(formLink.href ?? "")});return {hash:location.hash,route:route?.screen.name,param:route?.param,ret:route?.query.get('ret'),safe:route?routes.safeThumbnailReturn(route.param,route.query.get('ret')):null,blocked:guard.shouldBlock(${q(formLink.href ?? "")})}})`);
+    check("Thumbnail 編集フォームの設定リンクは同じsessionへ遷移できる", routeCheck.route === "thumbnail" && routeCheck.param === "new" && !routeCheck.blocked
+      && routeCheck.hash.startsWith("#/thumbnail/new?"), { formLink, routeCheck });
+    await waitFor("document.querySelector('[data-role=thumbnail-preview-status]')?.textContent !== '生成中'");
+    const editorState = await ev(`(()=>({hash:location.hash,settings:!!document.querySelector('[data-role=thumbnail-inherit]'),kind:document.querySelectorAll('.thumbnail-kind-options button').length,
+      panels:document.querySelectorAll('.thumbnail-accordion').length,confirm:!!document.querySelector('[data-role=thumbnail-confirm]'),players:document.querySelectorAll('twisty-player').length}))()`);
+    check("Thumbnail 専用画面に種類/preview/確定と排他的な4項目を表示しPlayerを作らない", editorState.hash.startsWith("#/thumbnail/new?")
+      && editorState.settings && editorState.kind === 3 && editorState.panels === 4 && editorState.confirm && editorState.players === 0, editorState);
+
+    await click("[data-role=thumbnail-individual]");
+    await click("[data-role=thumbnail-kind-cube]");
+    await click("[data-role=thumbnail-panel-orientation]");
+    await click("[data-role=thumbnail-rotate-up]");
+    await click("[data-role=thumbnail-panel-color]");
+    const accordionState = await ev(`(()=>({open:[...document.querySelectorAll('.thumbnail-accordion-toggle')].filter(item=>item.getAttribute('aria-expanded')==='true').map(item=>item.dataset.role)}))()`);
+    check("Thumbnail 4項目は単一展開で切替できる", accordionState.open.length === 1 && accordionState.open[0] === "thumbnail-panel-color", accordionState);
+    await click("[data-role=thumbnail-panel-orientation]");
+    await click("[data-role=thumbnail-orientation-reset]");
+    await waitFor("!!document.querySelector('[data-role=thumbnail-editor-svg]')");
+    await click("[data-role=thumbnail-panel-paint]");
+    await click("[data-role=thumbnail-paint-6]");
+    await waitFor("!!document.querySelector('[data-role=thumbnail-editor-svg]')");
+    const rearIndexes = await ev(`import('/src/core/thumbnail.js').then(module=>module.thumbnailCellMap('cube').filter(cell=>cell.rear).map(cell=>cell.stickerIndex))`);
+    await ev(`(async()=>{for(const index of ${q(rearIndexes)}){const cell=document.querySelector('[data-role=thumbnail-editor-svg] [data-sticker-index="'+index+'"]');if(!cell)throw new Error('rear sticker missing: '+index);cell.dispatchEvent(new MouseEvent('click',{bubbles:true}));await new Promise(resolve=>setTimeout(resolve,0))}return true})()`);
+    await click("[data-role=thumbnail-panel-reset]");
+    await click("[data-role=thumbnail-regenerate]");
+    const regeneratePrompt = await ev(`!document.querySelector('[data-role=thumbnail-regenerate-confirm]').hidden`);
+    await click("[data-role=thumbnail-regenerate-cancel]");
+    await waitFor("!!document.querySelector('[data-role=thumbnail-editor-svg]')");
+    const retainedRearFill = await ev(`(()=>${q(rearIndexes)}.map(index=>document.querySelector('[data-role=thumbnail-editor-svg] [data-sticker-index="'+index+'"]')?.getAttribute('fill')))()`);
+    await click("[data-role=thumbnail-reset-all]");
+    const resetPrompt = await ev(`!document.querySelector('[data-role=thumbnail-regenerate-confirm]').hidden`);
+    await click("[data-role=thumbnail-regenerate-cancel]");
+    await waitFor("!!document.querySelector('[data-role=thumbnail-editor-svg]')");
+    const retainedAfterResetCancel = await ev(`(()=>${q(rearIndexes)}.map(index=>document.querySelector('[data-role=thumbnail-editor-svg] [data-sticker-index="'+index+'"]')?.getAttribute('fill')))()`);
+    check("Thumbnail 再生成と全設定リセットは手塗り色を確認し、キャンセルで保持", regeneratePrompt && resetPrompt
+      && retainedRearFill.length === 6 && retainedRearFill.every((fill) => fill === "#808080")
+      && retainedAfterResetCancel.length === 6 && retainedAfterResetCancel.every((fill) => fill === "#808080"), { regeneratePrompt, resetPrompt, retainedRearFill, retainedAfterResetCancel });
+    const beforeConfirm = await ev(`JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)})).data.algorithms.some(algorithm=>algorithm.name==='サムネイル試験')`);
+    await click("[data-role=thumbnail-confirm]");
+    const parentDraft = await ev(`({hash:location.hash,name:document.querySelector('[data-role=name]')?.value,stored:JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)})).data.algorithms.some(algorithm=>algorithm.name==='サムネイル試験')})`);
+    await click("[data-role=save]");
+    const persistedPaint = await ev(`(()=>{const data=JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)})).data;const algorithm=data.algorithms.find(item=>item.name==='サムネイル試験');return {thumbnail:algorithm?.thumbnail,rear:${q(rearIndexes)}.map(index=>algorithm?.thumbnail?.colors?.[index]),count:data.algorithms.length}})()`);
+    check("Thumbnail rear sixマスの個別塗りは親フォーム確定まで未保存、保存後54色へ反映", !beforeConfirm
+      && parentDraft.hash.startsWith("#/new?") && parentDraft.name === "サムネイル試験" && !parentDraft.stored
+      && persistedPaint.thumbnail?.kind === "cube" && persistedPaint.rear.length === 6 && persistedPaint.rear.every((color) => color === 6),
+    { beforeConfirm, parentDraft, rear: persistedPaint.rear, count: persistedPaint.count });
+
+    await setHash("#/edit/tmp-a2?from=%2Fall");
+    await setInput("[data-role=name]", "編集draft保持");
+    await click("[data-role=thumbnail-settings-link]");
+    await click("[data-role=thumbnail-individual]");
+    await click("[data-role=back]");
+    const guardVisible = await ev(`!document.querySelector('[data-role=thumbnail-leave-confirm]').hidden`);
+    await click("[data-role=thumbnail-keep]");
+    const remained = await ev("location.hash.startsWith('#/thumbnail/tmp-a2?')");
+    await click("[data-role=back]");
+    await click("[data-role=thumbnail-discard]");
+    const returnedDraft = await ev(`({hash:location.hash,name:document.querySelector('[data-role=name]')?.value,stored:JSON.parse(localStorage.getItem(${q(SEED_STORAGE_KEY)})).data.algorithms.find(algorithm=>algorithm.id==='tmp-a2').name})`);
+    check("Thumbnail 戻る時の未保存確認で維持を選べ、破棄後も親フォームdraftは保持", guardVisible && remained
+      && returnedDraft.hash.startsWith("#/edit/tmp-a2?") && returnedDraft.name === "編集draft保持" && returnedDraft.stored !== returnedDraft.name,
+    { guardVisible, remained, returnedDraft });
+    await click("[data-role=cancel]");
+    await click("[data-role=discard]");
+    check("Thumbnail ブラウザーconsole/ページ例外なし", pageErrors.length === 0, pageErrors);
+  }
 
   if (pwaOnly) {
     await navigate("#/all");
@@ -358,7 +557,7 @@ try {
       && offlinePlayerPattern.colors === 54 && offlinePlayerPattern.status === "ready" && offlinePlayerPattern.position === "現在位置: 0 / 7 手", { playbackState, offlinePlayerPattern });
     await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
     check("PWA ブラウザーのコンソール/ページ例外なし", pageErrors.length === 0, pageErrors);
-  } else if (!step8Only && !step9Only) {
+  } else if (!step8Only && !step9Only && !thumbnailOnly && !thumbnailPerformanceOnly) {
   if (step45FailureOnly) {
     await navigate("#/all");
     await send("Network.enable");
@@ -1274,7 +1473,7 @@ try {
       schemaVersion: backupEnvelope.schemaVersion, textName: downloads[1].filename.endsWith(".txt"), bom: JSON.stringify(downloads[1].bytes) === JSON.stringify([239, 187, 191]),
       title: downloads[1].text.includes("Cube アルゴリズム"), exportStatus };
     check("9 UI JSON/テキストを実Blob内容でダウンロードし、statusを表示", downloadChecks.count === 2
-      && downloadChecks.jsonName && downloadChecks.format === "cube-algorithm-data" && downloadChecks.schemaVersion === 1
+      && downloadChecks.jsonName && downloadChecks.format === "cube-algorithm-data" && downloadChecks.schemaVersion === SCHEMA_VERSION
       && downloadChecks.textName && downloadChecks.bom && downloadChecks.title && exportStatus.includes("出力しました"), downloadChecks);
 
     const initialData = backupEnvelope.data;
@@ -1362,7 +1561,7 @@ try {
     check("9 UI ブラウザーのコンソール/ページ例外なし", pageErrors.length === 0, pageErrors);
   }
 
-  if (!keyboardOnly && !step65Only && !step66Only && !step67Only && !step71Only && !step45FailureOnly && !step7bOnly && !step8Only && !step9Only && !pwaOnly) {
+  if (!keyboardOnly && !step65Only && !step66Only && !step67Only && !step71Only && !step45FailureOnly && !step7bOnly && !step8Only && !step9Only && !pwaOnly && !thumbnailOnly && !thumbnailPerformanceOnly) {
   await navigate("#/all");
   await click("[data-role=mode-compact]");
   await click("[data-role=reorder-toggle]");
@@ -1472,5 +1671,7 @@ if (step7bOnly) console.log(`STEP7B_RESULT total=${step7bTotal} failures=${step7
 if (step8Only) console.log(`STEP8_RESULT total=${step8Total} failures=${step8Failures}`);
 if (step9Only) console.log(`STEP9_RESULT total=${step9Total} failures=${step9Failures}`);
 if (pwaOnly) console.log(`PWA_RESULT total=${pwaTotal} failures=${pwaFailures}`);
+if (thumbnailOnly) console.log(`THUMBNAIL_RESULT total=${thumbnailTotal} failures=${thumbnailFailures}`);
+if (thumbnailPerformanceOnly) console.log(`THUMBNAIL_PERFORMANCE_RESULT total=${thumbnailPerformanceTotal} failures=${thumbnailPerformanceFailures}`);
 console.log(failures.length ? `RESULT: FAIL (${failures.length} issues)` : "RESULT: PASS (targeted UI checks)");
 process.exit(failures.length ? 1 : 0);

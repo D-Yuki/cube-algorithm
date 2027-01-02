@@ -2,15 +2,106 @@ import { el, link, button } from "../dom.js";
 import { attachDragReorder } from "../drag-reorder.js";
 import { setCleanup } from "../screen-cleanup.js";
 import * as store from "../../data/store.js";
+import { THUMBNAIL_COLOR_MODES, THUMBNAIL_KINDS, THUMBNAIL_PALETTE } from "../../core/thumbnail.js";
 
 // 画面内の一時的なUI状態（データではない）。ホームへ入るたびに初期化する。
-const ui = { panel: null, sort: false, draft: "", error: "", notice: "" };
+const ui = { panel: null, sort: false, draft: "", thumbnailDraft: null, error: "", notice: "" };
 let disposeDrag = null;
 
-function openPanel(panel, draft = "") {
+function openPanel(panel, draft = "", thumbnailDraft = null) {
   ui.panel = panel;
   ui.draft = draft;
+  ui.thumbnailDraft = thumbnailDraft ? structuredClone(thumbnailDraft) : null;
   ui.error = "";
+}
+
+const THUMBNAIL_KIND_LABELS = { none: "種類なし", top: "上面", cube: "立体" };
+const THUMBNAIL_MODE_LABELS = { all: "全色", gray: "全グレー", selected: "選択色のみ" };
+
+function thumbnailSettingsForm(group, rerender) {
+  const draft = ui.thumbnailDraft;
+  const panel = el("div", "thumbnail-settings-panel");
+  panel.dataset.role = "group-thumbnail-settings";
+
+  const kindLabel = el("label", "field-label", "サムネイル種類");
+  const kind = el("select", "text-input");
+  kind.dataset.role = "group-thumbnail-kind";
+  for (const value of THUMBNAIL_KINDS) {
+    const option = el("option", "", THUMBNAIL_KIND_LABELS[value]);
+    option.value = value;
+    kind.append(option);
+  }
+  kind.value = draft.kind;
+  kind.addEventListener("change", () => { draft.kind = kind.value; });
+  kindLabel.append(kind);
+
+  const modeLabel = el("label", "field-label", "表示色");
+  const mode = el("select", "text-input");
+  mode.dataset.role = "group-thumbnail-color-mode";
+  for (const value of THUMBNAIL_COLOR_MODES) {
+    const option = el("option", "", THUMBNAIL_MODE_LABELS[value]);
+    option.value = value;
+    mode.append(option);
+  }
+  mode.value = draft.colorMode.mode;
+  modeLabel.append(mode);
+
+  const palette = el("div", "thumbnail-palette");
+  palette.dataset.role = "group-thumbnail-palette";
+  const paintPalette = () => {
+    for (const [color, buttonEl] of paletteButtons) buttonEl.setAttribute("aria-pressed", String(draft.colorMode.colors.includes(color)));
+    palette.hidden = draft.colorMode.mode !== "selected";
+  };
+  const paletteButtons = new Map();
+  for (const color of THUMBNAIL_PALETTE.slice(0, 6)) {
+    const choice = button(color.name, `thumbnail-color-${color.id}`, "btn thumbnail-color-choice");
+    choice.style.setProperty("--swatch", color.hex);
+    choice.setAttribute("aria-pressed", String(draft.colorMode.colors.includes(color.id)));
+    choice.addEventListener("click", () => {
+      const selected = new Set(draft.colorMode.colors);
+      if (selected.has(color.id)) selected.delete(color.id);
+      else selected.add(color.id);
+      draft.colorMode.colors = [...selected].sort((a, b) => a - b);
+      paintPalette();
+      save.disabled = draft.colorMode.mode === "selected" && draft.colorMode.colors.length === 0;
+    });
+    paletteButtons.set(color.id, choice);
+    palette.append(choice);
+  }
+  mode.addEventListener("change", () => {
+    draft.colorMode = { mode: mode.value, colors: mode.value === "selected" ? draft.colorMode.colors : [] };
+    paintPalette();
+    save.disabled = draft.colorMode.mode === "selected" && draft.colorMode.colors.length === 0;
+  });
+  paintPalette();
+
+  const error = el("p", "form-error");
+  error.dataset.role = "thumbnail-settings-error";
+  error.hidden = true;
+  const actions = el("div", "form-actions");
+  const save = button("保存", "save-group-thumbnail");
+  save.disabled = draft.colorMode.mode === "selected" && draft.colorMode.colors.length === 0;
+  save.addEventListener("click", () => {
+    const result = store.setGroupThumbnailSettings(group.id, draft);
+    if (!result.ok) {
+      error.textContent = result.error;
+      error.hidden = false;
+      return;
+    }
+    ui.panel = null;
+    ui.thumbnailDraft = null;
+    ui.notice = "";
+    rerender();
+  });
+  const cancel = button("キャンセル", "cancel-group-thumbnail");
+  cancel.addEventListener("click", () => {
+    ui.panel = null;
+    ui.thumbnailDraft = null;
+    rerender();
+  });
+  actions.append(save, cancel);
+  panel.append(kindLabel, modeLabel, palette, error, actions);
+  return panel;
 }
 
 function nameForm({ label, onSave, onCancel }) {
@@ -164,8 +255,15 @@ function build(main, rerender) {
             openPanel({ type: "delete", id: g.id });
             rerender();
           });
-          row.append(rename, del);
+          const thumbnail = button("サムネイル標準設定", "group-thumbnail-open");
+          thumbnail.addEventListener("click", () => {
+            openPanel({ type: "thumbnail", id: g.id }, "", g.thumbnail);
+            rerender();
+          });
+          row.append(rename, thumbnail, del);
           li.append(row);
+        } else if (ui.panel.type === "thumbnail") {
+          li.append(thumbnailSettingsForm(g, rerender));
         } else if (ui.panel.type === "rename") {
           const { form, input } = nameForm({
             label: "グループ名",

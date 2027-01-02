@@ -3,13 +3,27 @@
 import { createStorage, ERROR_CODES } from "../src/data/storage.js";
 import { SCHEMA_VERSION, createEmptyData, validateAppData, toEnvelope } from "../src/data/schema.js";
 import { STORAGE_KEYS } from "../src/data/storage-keys.js";
-import { countColors, FACES, hasNineOfEach, isValidColorLayout, rotateColorsToCenters, solvedColors } from "../src/core/cube-colors.js";
-import { orientationFaces } from "../src/core/orientation.js";
+import { countColors, FACES, hasNineOfEach, INITIAL_FACE_COLORS, isValidColorLayout, rotateColorsToCenters, rotateStickerValues, solvedColors } from "../src/core/cube-colors.js";
+import { ALL_ORIENTATIONS, DEFAULT_ORIENTATION, orientationFaces } from "../src/core/orientation.js";
 import { deleteAtSelection, insertNewlineAtSelection, insertSymbolAtSelection, toggleModifierAtSelection } from "../src/core/command-edit.js";
 import { canonicalizeCommandAliases, MODIFIERS, normalizeInput, parseCommand, SYMBOL_GROUPS } from "../src/core/notation.js";
 import { seedData } from "./test-data.mjs";
 import { createDataStore, newInitialState } from "../src/data/data-store.js";
 import { invertSequence } from "../src/core/initial-state.js";
+import {
+  applyThumbnailColorMode,
+  createDefaultThumbnailSettings,
+  createThumbnailOverride,
+  generateThumbnailColors,
+  paintThumbnailSticker,
+  renderThumbnailSvg,
+  resolveThumbnail,
+  resolveThumbnailSettings,
+  rotateThumbnailOrientation,
+  thumbnailCellMap,
+  thumbnailColorsForView,
+  THUMBNAIL_GRAY,
+} from "../src/core/thumbnail.js";
 import { randomToken, generateId } from "../src/data/id.js";
 import { createBackupEnvelope, formatTextExport, mergeBackupData, parseBackupText } from "../src/data/backup.js";
 import { performance } from "node:perf_hooks";
@@ -23,6 +37,102 @@ const check = (name, ok, extra = "") => {
 };
 const canon = (v) => (Array.isArray(v) ? v.map(canon) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v);
 const eq = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
+
+{
+  const sourceCenters = orientationFaces({ top: 2, front: 0 });
+  const targetCenters = orientationFaces({ top: 0, front: 2 });
+  const stickers = Array.from({ length: 54 }, (_, index) => index);
+  const rotated = rotateStickerValues(stickers, sourceCenters, targetCenters);
+  const restored = rotateStickerValues(rotated, targetCenters, sourceCenters);
+  check("サムネイル回転基盤: 任意の54ステッカー値を方向変更し、逆回転で同じ位置へ戻す", rotated?.length === 54
+    && new Set(rotated).size === 54 && eq(restored, stickers));
+}
+
+{
+  const directions = ["up", "down", "left", "right"];
+  const queue = [DEFAULT_ORIENTATION];
+  const seen = new Map([[DEFAULT_ORIENTATION.top + "," + DEFAULT_ORIENTATION.front, DEFAULT_ORIENTATION]]);
+  while (queue.length) {
+    const current = queue.shift();
+    for (const direction of directions) {
+      const next = rotateThumbnailOrientation(current, direction);
+      const key = `${next.top},${next.front}`;
+      if (!seen.has(key)) {
+        seen.set(key, next);
+        queue.push(next);
+      }
+    }
+  }
+  const fourUps = Array.from({ length: 4 }).reduce((orientation) => rotateThumbnailOrientation(orientation, "up"), DEFAULT_ORIENTATION);
+  const horizontalRoundTrip = rotateThumbnailOrientation(rotateThumbnailOrientation(DEFAULT_ORIENTATION, "left"), "right");
+  const allViewsValid = ALL_ORIENTATIONS.every((orientation) => {
+    const top = thumbnailCellMap("top", orientation);
+    const cube = thumbnailCellMap("cube", orientation);
+    return top.length === 21 && new Set(top.map((item) => item.stickerIndex)).size === 21
+      && cube.length === 33 && new Set(cube.map((item) => item.stickerIndex)).size === 33
+      && eq(cube.filter((item) => item.rear).map(({ face, row }) => [face, row]), [["B", 0], ["L", 0], ["B", 0], ["L", 0], ["B", 0], ["L", 0]]);
+  });
+  check("サムネイル方向: 上下左右の四半回転で24方向を網羅し往復操作で復帰", seen.size === 24
+    && ALL_ORIENTATIONS.every((orientation) => seen.has(`${orientation.top},${orientation.front}`))
+    && eq(fourUps, DEFAULT_ORIENTATION) && eq(horizontalRoundTrip, DEFAULT_ORIENTATION));
+  check("サムネイル表示セル: 24方向すべてで上面21・立体33・奥側上段6を一意に対応", allViewsValid);
+}
+
+{
+  const colors = Array.from({ length: 54 }, (_, index) => index % 6);
+  const selected = applyThumbnailColorMode(colors, { mode: "selected", colors: [0, 3] });
+  const gray = applyThumbnailColorMode(colors, { mode: "gray", colors: [] });
+  const painted = paintThumbnailSticker(colors, 4, THUMBNAIL_GRAY);
+  const visible = thumbnailColorsForView(colors.map((color) => color === 0 ? THUMBNAIL_GRAY : color), DEFAULT_ORIENTATION);
+  const topSvg = renderThumbnailSvg({ kind: "top", colors, orientation: DEFAULT_ORIENTATION });
+  const cubeSvg = renderThumbnailSvg({ kind: "cube", colors, orientation: DEFAULT_ORIENTATION });
+  check("サムネイル色操作: 全色/全グレー/指定色・センターを含む任意セルの塗替え", selected?.every((color, index) => color === 0 || color === 3 || color === THUMBNAIL_GRAY)
+    && gray?.every((color) => color === THUMBNAIL_GRAY) && painted?.[4] === THUMBNAIL_GRAY && colors[4] === 4
+    && visible?.length === 54 && visible.includes(THUMBNAIL_GRAY));
+  check("サムネイルSVG: 21/33図を生成し全セルを黒枠で描画、白とグレーも保持", (topSvg.match(/<rect /g) ?? []).length === 21
+    && (cubeSvg.match(/<polygon /g) ?? []).length === 27 && (cubeSvg.match(/<rect /g) ?? []).length === 6
+    && !topSvg.includes("fill=\"#ffffff\" stroke=\"none\"") && (cubeSvg.match(/stroke=\"#000000\"/g) ?? []).length === 33);
+}
+
+{
+  const kpuzzle = await (await import("../src/core/initial-state.js")).loadKpuzzle();
+  const { patternToColors, rotationsOf } = await import("../src/core/cube-state.js");
+  const appCenters = orientationFaces(DEFAULT_ORIENTATION);
+  const orientationAlg = rotationsOf(kpuzzle).get(appCenters.join(","));
+  const expectedFor = (setup) => rotateColorsToCenters(
+    patternToColors(kpuzzle.defaultPattern().applyAlg([orientationAlg, setup].filter(Boolean).join(" "))),
+    INITIAL_FACE_COLORS,
+  );
+  const algorithm = { command: "R U", initial: { mode: "auto", command: "", colors: null } };
+  const before = structuredClone(algorithm);
+  const auto = await generateThumbnailColors(algorithm, DEFAULT_ORIENTATION);
+  algorithm.initial = { mode: "command", command: "F2'", colors: null };
+  const command = await generateThumbnailColors(algorithm, DEFAULT_ORIENTATION);
+  const manualColors = expectedFor("R");
+  algorithm.initial = { mode: "manual", command: "", colors: manualColors };
+  const manual = await generateThumbnailColors(algorithm, DEFAULT_ORIENTATION);
+  check("サムネイル色生成: auto/command/manualの54色を取得し入力データは変更しない", auto.ok && command.ok && manual.ok
+    && eq(auto.colors, expectedFor("U' R'")) && eq(command.colors, expectedFor("F2'"))
+    && eq(manual.colors, expectedFor("R")) && before.command === "R U");
+
+  const group = { thumbnail: { ...createDefaultThumbnailSettings(), kind: "top" } };
+  const baseAlgorithm = { ...structuredClone(algorithm), thumbnail: null };
+  const inherited = resolveThumbnailSettings(group, baseAlgorithm, DEFAULT_ORIENTATION);
+  const override = createThumbnailOverride({ kind: "cube", colorMode: { mode: "gray", colors: [] } });
+  const individual = resolveThumbnailSettings(group, { ...baseAlgorithm, thumbnail: override }, { top: 0, front: 2 });
+  const firstRender = await resolveThumbnail({ group, algorithm: { ...baseAlgorithm, command: "R U", initial: before.initial }, appOrientation: DEFAULT_ORIENTATION });
+  const newerInitial = { ...baseAlgorithm, command: "F U", initial: before.initial };
+  const refreshed = await resolveThumbnail({ group, algorithm: newerInitial, appOrientation: DEFAULT_ORIENTATION });
+  const customColors = [...firstRender.colors];
+  customColors[0] = THUMBNAIL_GRAY;
+  const custom = { ...createThumbnailOverride({ kind: "top", colorMode: { mode: "all", colors: [] } }), colors: customColors };
+  const retained = await resolveThumbnail({ group, algorithm: { ...newerInitial, thumbnail: custom }, appOrientation: DEFAULT_ORIENTATION });
+  check("サムネイル設定解決: group継承・個別override・個別の向き/色mode", inherited?.inherited === true && inherited.kind === "top"
+    && individual?.inherited === false && individual.kind === "cube" && eq(individual.orientation, { top: 0, front: 2 })
+    && individual.colorMode.mode === "gray");
+  check("サムネイル更新: 未調整は最新初期状態から再生成し、手動54色snapshotは維持", firstRender.ok && refreshed.ok && retained.ok
+    && !eq(firstRender.colors, refreshed.colors) && eq(retained.colors, customColors));
+}
 
 // ---- STEP 6-2/6-3/6-4: 原文を保つ専用キーボード編集と解析用コマンド ----
 {
@@ -219,9 +329,77 @@ sample.settings = { orientation: { top: 4, front: 0 }, listMode: "detail" };
   check("54マスの色配置が復元される(要素・順序)", eq(r.data.algorithms[2].initial.colors, manual) && r.data.algorithms[2].initial.colors.length === 54);
   check("アプリ設定(初期方向・表示モード)が復元される", eq(r.data.settings, { orientation: { top: 4, front: 0 }, listMode: "detail" }));
   const env = JSON.parse(be.map.get(KEY));
-  check("スキーマバージョンとアプリバージョンは別項目で保存される", env.schemaVersion === SCHEMA_VERSION && env.appVersion === "9.9.9" && SCHEMA_VERSION === 1 && "schemaVersion" in env && !("version" in env));
+  check("スキーマバージョンとアプリバージョンは別項目で保存される", env.schemaVersion === SCHEMA_VERSION && env.appVersion === "9.9.9" && SCHEMA_VERSION === 2 && "schemaVersion" in env && !("version" in env));
   check("保存内容にグループ名以外の画面状態(下書き・モード等)が含まれない", eq(Object.keys(env).sort(), ["appVersion", "data", "format", "schemaVersion"]) && eq(Object.keys(env.data).sort(), ["algorithms", "groups", "settings"]));
-  check("読み込みに成功すると appVersion/schemaVersion が参照できる", r.schemaVersion === 1 && r.appVersion === "9.9.9");
+  check("読み込みに成功すると appVersion/schemaVersion が参照できる", r.schemaVersion === SCHEMA_VERSION && r.appVersion === "9.9.9");
+}
+
+{
+  const be = fakeBackend();
+  const legacyData = structuredClone(sample);
+  legacyData.groups.forEach((group) => delete group.thumbnail);
+  legacyData.algorithms.forEach((algorithm) => delete algorithm.thumbnail);
+  const legacyText = JSON.stringify({ ...toEnvelope(sample, "8.0.0"), schemaVersion: 1, data: legacyData });
+  be.map.set(KEY, legacyText);
+  const storage = make(be);
+  const loaded = storage.load();
+  const unchanged = be.map.get(KEY) === legacyText && be.writes === 0;
+  const migratedDefaults = loaded.data.groups.every((group) => eq(group.thumbnail, createDefaultThumbnailSettings()))
+    && loaded.data.algorithms.every((algorithm) => algorithm.thumbnail === null);
+  const saved = storage.save(loaded.data);
+  const upgraded = JSON.parse(be.map.get(KEY));
+  check("schema v1 migration: load時にthumbnail既定値を補い、原文を無書込で保持", loaded.ok && loaded.schemaVersion === 1 && unchanged && migratedDefaults);
+  check("schema v1 migration: 次の明示saveでv2 envelopeへ更新", saved.ok && upgraded.schemaVersion === SCHEMA_VERSION && validateAppData(upgraded.data).ok);
+}
+
+{
+  const be = fakeBackend();
+  let nextId = 0;
+  const store = createDataStore({ storage: make(be), random: () => `thumb-${++nextId}` });
+  const firstGroup = store.addGroup("サムネイルA");
+  const secondGroup = store.addGroup("サムネイルB");
+  const firstAlgorithm = store.addAlgorithm({ name: "継承手順", groupId: firstGroup.id, command: "R U", comment: "", status: 0, initial: newInitialState() });
+  const secondAlgorithm = store.addAlgorithm({ name: "個別手順", groupId: firstGroup.id, command: "F U", comment: "", status: 0, initial: newInitialState() });
+  const groupSettings = { kind: "top", colorMode: { mode: "selected", colors: [0, 2] } };
+  const destinationSettings = { kind: "cube", colorMode: { mode: "gray", colors: [] } };
+  const override = createThumbnailOverride({ kind: "top", colorMode: { mode: "all", colors: [] } }, { top: 0, front: 2 });
+  override.colors = Array.from({ length: 54 }, (_, index) => index % 7);
+  const groupSaved = store.setGroupThumbnailSettings(firstGroup.id, groupSettings);
+  const destinationSaved = store.setGroupThumbnailSettings(secondGroup.id, destinationSettings);
+  const individualSaved = store.setAlgorithmThumbnailOverride(secondAlgorithm.id, override);
+  const legacyDraft = { ...store.getAlgorithm(secondAlgorithm.id) };
+  delete legacyDraft.thumbnail;
+  legacyDraft.comment = "旧フォームdraft";
+  const omittedThumbnailEdit = store.updateAlgorithm(secondAlgorithm.id, legacyDraft);
+  const omittedThumbnailPreserved = eq(store.getAlgorithm(secondAlgorithm.id).thumbnail, override);
+  const explicitClear = store.updateAlgorithm(secondAlgorithm.id, { ...store.getAlgorithm(secondAlgorithm.id), thumbnail: null });
+  const explicitClearApplied = store.getAlgorithm(secondAlgorithm.id).thumbnail === null;
+  const explicitSet = store.updateAlgorithm(secondAlgorithm.id, { ...store.getAlgorithm(secondAlgorithm.id), thumbnail: override });
+  const explicitSetApplied = eq(store.getAlgorithm(secondAlgorithm.id).thumbnail, override);
+  const retainedEdit = store.updateAlgorithm(secondAlgorithm.id, { ...store.getAlgorithm(secondAlgorithm.id), comment: "個別設定保持" });
+  const movedOverride = store.updateAlgorithm(secondAlgorithm.id, { ...store.getAlgorithm(secondAlgorithm.id), groupId: secondGroup.id });
+  const movedInherited = store.updateAlgorithm(firstAlgorithm.id, { ...store.getAlgorithm(firstAlgorithm.id), groupId: secondGroup.id });
+  const preservedOverride = store.getAlgorithm(secondAlgorithm.id).thumbnail;
+  const reloadedBeforeReset = createDataStore({ storage: make(be) });
+  const resetOverride = store.setAlgorithmThumbnailOverride(secondAlgorithm.id, null);
+  const data = store.getData();
+  const reloadedAfterReset = createDataStore({ storage: make(be) });
+  const firstMoved = data.algorithms.find((algorithm) => algorithm.id === firstAlgorithm.id);
+  check("サムネイルstore: group標準と個別54色/向きを保存し、編集・group移動でも個別値を保持", groupSaved.ok && destinationSaved.ok && individualSaved.ok
+    && omittedThumbnailEdit.ok && omittedThumbnailPreserved && explicitClear.ok && explicitClearApplied && explicitSet.ok && explicitSetApplied
+    && retainedEdit.ok && movedOverride.ok && movedInherited.ok && eq(preservedOverride, override) && firstMoved.thumbnail === null
+    && reloadedBeforeReset.getAlgorithm(secondAlgorithm.id).thumbnail.colors[0] === 0);
+  check("サムネイルstore: 個別解除後は移動先group標準を継承し、再起動後も復元", resetOverride.ok
+    && reloadedAfterReset.getAlgorithm(secondAlgorithm.id).thumbnail === null && reloadedAfterReset.getAlgorithm(firstAlgorithm.id).thumbnail === null
+    && data.groups.find((group) => group.id === secondGroup.id).thumbnail.kind === "cube"
+    && reloadedAfterReset.getData().groups.find((group) => group.id === firstGroup.id).thumbnail.colorMode.mode === "selected");
+
+  const rawBeforeFailure = be.map.get(KEY);
+  const beforeFailure = store.getData();
+  be.opts.quota = true;
+  const failed = store.setGroupThumbnailSettings(firstGroup.id, destinationSettings);
+  check("サムネイルstore: 保存失敗ではgroup設定・working/persisted・保存原文を維持", !failed.ok && failed.kind === "save"
+    && eq(store.getData(), beforeFailure) && be.map.get(KEY) === rawBeforeFailure);
 }
 
 // 3. 空データ
@@ -231,6 +409,16 @@ sample.settings = { orientation: { top: 4, front: 0 }, listMode: "detail" };
   const w = st.save(createEmptyData());
   const r = make(be).load();
   check("空のデータの保存と復元(保存済みの空は「初回」ではない)", w.ok && r.ok && !r.empty && eq(r.data, createEmptyData()));
+}
+
+{
+  const be = fakeBackend();
+  make(be).save(seedData({ listMode: "detail" }));
+  const store = createDataStore({ storage: make(be) });
+  const selected = store.setListMode("thumbnail");
+  const reloaded = createDataStore({ storage: make(be) });
+  check("図示一覧モードは既存表示設定と同じ経路で永続化・再読込される", selected.ok && selected.changed
+    && reloaded.getListMode() === "thumbnail" && JSON.parse(be.map.get(KEY)).data.settings.listMode === "thumbnail");
 }
 
 // 4. 副作用なし
@@ -259,7 +447,7 @@ sample.settings = { orientation: { top: 4, front: 0 }, listMode: "detail" };
     ["null", "null", ERROR_CODES.INVALID_STRUCTURE],
     ["formatなし", JSON.stringify({ schemaVersion: 1, data: createEmptyData() }), ERROR_CODES.INVALID_STRUCTURE],
     ["schemaVersionなし", JSON.stringify({ format: "cube-algorithm-data", data: createEmptyData() }), ERROR_CODES.INVALID_STRUCTURE],
-    ["未対応の新しいバージョン(2)", JSON.stringify({ ...toEnvelope(sample, "x"), schemaVersion: 2 }), ERROR_CODES.UNSUPPORTED_VERSION],
+    ["未対応の新しいバージョン(3)", JSON.stringify({ ...toEnvelope(sample, "x"), schemaVersion: 3 }), ERROR_CODES.UNSUPPORTED_VERSION],
     ["未対応の古いバージョン(0)", JSON.stringify({ ...toEnvelope(sample, "x"), schemaVersion: 0 }), ERROR_CODES.UNSUPPORTED_VERSION],
     ["バージョンが文字列", JSON.stringify({ ...toEnvelope(sample, "x"), schemaVersion: "1" }), ERROR_CODES.UNSUPPORTED_VERSION],
     ["dataがない", JSON.stringify({ format: "cube-algorithm-data", schemaVersion: 1 }), ERROR_CODES.INVALID_STRUCTURE],
@@ -282,6 +470,10 @@ sample.settings = { orientation: { top: 4, front: 0 }, listMode: "detail" };
     ["色配置のセンターが鏡像", mut((d) => (d.algorithms[2].initial.colors[4] = d.algorithms[2].initial.colors[13])), ERROR_CODES.INVALID_STRUCTURE],
     ["初期方向が不正(正面=上面)", mut((d) => (d.settings.orientation = { top: 0, front: 0 })), ERROR_CODES.INVALID_STRUCTURE],
     ["表示モードが不正", mut((d) => (d.settings.listMode = "x")), ERROR_CODES.INVALID_STRUCTURE],
+    ["groupサムネイル種類が不正", mut((d) => (d.groups[0].thumbnail.kind = "invalid")), ERROR_CODES.INVALID_STRUCTURE],
+    ["group選択色の重複", mut((d) => (d.groups[0].thumbnail.colorMode = { mode: "selected", colors: [1, 1] })), ERROR_CODES.INVALID_STRUCTURE],
+    ["個別サムネイル向きが不正", mut((d) => (d.algorithms[0].thumbnail = { kind: "top", colorMode: { mode: "all", colors: [] }, orientation: { top: 2, front: 2 }, colors: null })), ERROR_CODES.INVALID_STRUCTURE],
+    ["個別サムネイルsnapshotが54値でない", mut((d) => (d.algorithms[0].thumbnail = { kind: "top", colorMode: { mode: "all", colors: [] }, orientation: null, colors: Array(53).fill(0) })), ERROR_CODES.INVALID_STRUCTURE],
     ["groupsが配列でない", mut((d) => (d.groups = {})), ERROR_CODES.INVALID_STRUCTURE],
   );
   for (const [name, raw, code] of cases) {
@@ -614,7 +806,7 @@ sample.settings = { orientation: { top: 4, front: 0 }, listMode: "detail" };
     const cases = [
       ["不正なJSON", "{broken", ERROR_CODES.INVALID_JSON],
       ["不正なデータ構造", good.replace('"groupId":"tmp-g1"', '"groupId":"zzz"'), ERROR_CODES.INVALID_STRUCTURE],
-      ["未対応スキーマバージョン", good.replace('"schemaVersion":1', '"schemaVersion":99'), ERROR_CODES.UNSUPPORTED_VERSION],
+      ["未対応スキーマバージョン", good.replace(`"schemaVersion":${SCHEMA_VERSION}`, '"schemaVersion":99'), ERROR_CODES.UNSUPPORTED_VERSION],
     ];
     for (const [name, raw, code] of cases) {
       const be = fakeBackend();
@@ -981,7 +1173,7 @@ sample.settings = { orientation: { top: 4, front: 0 }, listMode: "detail" };
     return { median: Number(sorted[Math.floor(sorted.length / 2)].toFixed(3)), max: Number(sorted.at(-1).toFixed(3)) };
   };
   for (const count of [100, 500, 1000]) {
-    const groups = Array.from({ length: 10 }, (_, index) => ({ id: `scale-g${index}`, name: `計測グループ${index}` }));
+    const groups = Array.from({ length: 10 }, (_, index) => ({ id: `scale-g${index}`, name: `計測グループ${index}`, thumbnail: createDefaultThumbnailSettings() }));
     const data = {
       groups,
       algorithms: Array.from({ length: count }, (_, index) => ({
@@ -992,6 +1184,7 @@ sample.settings = { orientation: { top: 4, front: 0 }, listMode: "detail" };
         comment: `測定コメント ${index}\n複数行コメント`,
         status: index % 3,
         initial: index % 2 ? newInitialState() : { mode: "command", command: "R U R'", colors: null },
+        thumbnail: null,
       })),
       settings: { orientation: { top: 2, front: 0 }, listMode: "detail" },
     };
@@ -1053,6 +1246,16 @@ sample.settings = { orientation: { top: 4, front: 0 }, listMode: "detail" };
   const envelope = await createBackupEnvelope(source, "9.9.9");
   const parsed = await parseBackupText(JSON.stringify(envelope));
   check("9 JSONバックアップ: envelope・全データ・原文・設定を往復", parsed.ok && parsed.appVersion === "9.9.9" && eq(parsed.data, source));
+  const legacyEnvelope = structuredClone(envelope);
+  legacyEnvelope.schemaVersion = 1;
+  legacyEnvelope.data.groups.forEach((group) => delete group.thumbnail);
+  legacyEnvelope.data.algorithms.forEach((algorithm) => delete algorithm.thumbnail);
+  const legacyParsed = await parseBackupText(JSON.stringify(legacyEnvelope));
+  const migratedBackup = legacyParsed.ok && await createBackupEnvelope(legacyParsed.data, "9.9.9");
+  check("9 JSONバックアップ: v1を既定thumbnail付きで受理し、再exportはv2", legacyParsed.ok
+    && legacyParsed.data.groups.every((group) => eq(group.thumbnail, createDefaultThumbnailSettings()))
+    && legacyParsed.data.algorithms.every((algorithm) => algorithm.thumbnail === null)
+    && migratedBackup.schemaVersion === SCHEMA_VERSION);
   check("9 テキスト出力: グループ・手順・手数・status・コメント・改行原文を含む", (() => {
     const text = formatTextExport(source);
     return text.includes("# OLL") && text.includes("## 1. OLL 手順A") && text.includes("コマンド（3手）:\nR U\nF2")
@@ -1094,7 +1297,7 @@ sample.settings = { orientation: { top: 4, front: 0 }, listMode: "detail" };
   current.settings.orientation = { top: 4, front: 0 };
   const incoming = seedData({ listMode: "compact" });
   incoming.settings.orientation = { top: 0, front: 1 };
-  incoming.groups.push({ id: current.algorithms[0].id, name: "追加グループ" });
+  incoming.groups.push({ id: current.algorithms[0].id, name: "追加グループ", thumbnail: createDefaultThumbnailSettings() });
   incoming.algorithms[0].command = "F U";
   incoming.algorithms[0].status = 1;
   incoming.algorithms[0].initial = { mode: "manual", command: "", colors: solvedColors(orientationFaces(incoming.settings.orientation)) };

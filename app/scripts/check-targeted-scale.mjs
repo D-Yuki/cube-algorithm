@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { toEnvelope } from "../src/data/schema.js";
+import { createDefaultThumbnailSettings } from "../src/core/thumbnail.js";
 import { SEED_STORAGE_KEY } from "./test-data.mjs";
 
 const base = process.argv[2] ?? "http://127.0.0.1:5174/";
@@ -126,7 +127,7 @@ try {
   }
 
   const makeEnvelope = (count) => {
-    const groups = Array.from({ length: 10 }, (_, index) => ({ id: `scale-g${index}`, name: `計測グループ${index}` }));
+    const groups = Array.from({ length: 10 }, (_, index) => ({ id: `scale-g${index}`, name: `計測グループ${index}`, thumbnail: createDefaultThumbnailSettings() }));
     const data = {
       groups,
       algorithms: Array.from({ length: count }, (_, index) => ({
@@ -137,6 +138,7 @@ try {
         comment: `測定コメント ${index}\n複数行コメント`,
         status: index % 3,
         initial: { mode: index % 2 ? "auto" : "command", command: index % 2 ? "" : "R U R'", colors: null },
+        thumbnail: null,
       })),
       settings: { orientation: { top: 2, front: 0 }, listMode: "detail" },
     };

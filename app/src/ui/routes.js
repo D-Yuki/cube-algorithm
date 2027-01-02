@@ -5,6 +5,7 @@ export const SCREENS = [
   { name: "all", pattern: /^\/all$/, title: "全手順", parent: "#/", step: "4-3" },
   { name: "new", pattern: /^\/new$/, title: "手順の新規登録", parent: "#/", step: "4-4" },
   { name: "edit", pattern: /^\/edit\/([^/]+)$/, title: "手順の編集", parent: "#/all", step: "4-4" },
+  { name: "thumbnail", pattern: /^\/thumbnail\/([^/]+)$/, title: "サムネイルの設定", parent: "#/all", step: "thumbnail-2" },
   { name: "play", pattern: /^\/play\/([^/]+)$/, title: "3D再生", parent: "#/all", step: "4-5" },
   { name: "initial", pattern: /^\/initial\/([^/]+)$/, title: "初期状態設定", parent: "#/all", step: "4-6" },
   { name: "settings", pattern: /^\/settings$/, title: "設定", parent: "#/", step: "4-7" },
@@ -55,6 +56,14 @@ export function safeFormReturn(ret) {
 
 // 初期状態設定画面の戻り先。ret が登録・編集フォームで、かつ対象ID（新規は "new"）と一致する場合のみ有効。
 export function safeInitialReturn(id, ret) {
+  const hash = safeFormReturn(ret);
+  if (!hash) return null;
+  const route = resolveRoute(hash);
+  if (id === "new") return route.screen.name === "new" ? hash : null;
+  return route.screen.name === "edit" && route.param === id ? hash : null;
+}
+
+export function safeThumbnailReturn(id, ret) {
   const hash = safeFormReturn(ret);
   if (!hash) return null;
   const route = resolveRoute(hash);

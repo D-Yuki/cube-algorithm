@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { seedEnvelopeText, seedData, SEED_STORAGE_KEY } from "./test-data.mjs";
-import { toEnvelope } from "../src/data/schema.js";
+import { SCHEMA_VERSION, toEnvelope } from "../src/data/schema.js";
+import { createDefaultThumbnailSettings } from "../src/core/thumbnail.js";
 import {
   deleteAtSelection,
   findEditableMove,
@@ -1602,7 +1603,6 @@ try {
     check("4-5 ブラウザーのコンソール/ページ例外なし", logs.length === 0, logs);
     break testSuites;
   }
-
   // ===== STEP 4-6: 初期状態設定画面 =====
   const HEXES = ["#ffffff", "#ffcb00", "#00ff00", "#ff0000", "#66aaff", "#ffff00"];
   const SOLVED6 = Array.from({ length: 54 }, (_, i) => [2, 3, 0, 1, 5, 4][Math.floor(i / 9)]);
@@ -2411,7 +2411,6 @@ try {
   }
   check("4-8 3D再生: 画面離脱→再表示を3回繰り返しても毎回、実描画(緑・橙)・登録初期状態・マウスドラッグでの視点変更・視点リセットが正常", shotsOk.length === 3 && shotsOk.every((v) => v === "ok"), shotsOk.join(" | "));
   check("4-8 3D再生以外の画面ではtwisty-playerが残らない", (await twistyCount()) === 0);
-
   // ===== STEP 4-9: 手順一覧の表示モード(簡易表示/詳細表示) =====
   // 以降は既定(簡易表示)を検証する。4-8までの既存検証は詳細表示に切り替えたうえで実施済み。
   await useDetail(false);
@@ -2698,12 +2697,12 @@ try {
   await sleep(300);
   const r51 = await ev(`import('/src/data/storage.js').then(async (s) => {
     const k = 'test.check-ui.cubeAlgorithm.data';
-    const sc = await import('/src/data/schema.js');
+    const [sc, thumb] = await Promise.all([import('/src/data/schema.js'), import('/src/core/thumbnail.js')]);
     const st = s.createStorage({ key: k, appVersion: 't' });
     const first = st.load();
     const d = sc.createEmptyData();
-    d.groups.push({ id: 'g1', name: 'テスト' });
-    d.algorithms.push({ id: 'a1', groupId: 'g1', name: "手順'1", command: "R U\\nR'", comment: '', status: 1, initial: { mode: 'auto', command: '', colors: null } });
+    d.groups.push({ id: 'g1', name: 'テスト', thumbnail: thumb.createDefaultThumbnailSettings() });
+    d.algorithms.push({ id: 'a1', groupId: 'g1', name: "手順'1", command: "R U\\nR'", comment: '', status: 1, initial: { mode: 'auto', command: '', colors: null }, thumbnail: null });
     const w = st.save(d);
     const back = s.createStorage({ key: k }).load();
     const prodKeyUsed = localStorage.getItem('cubeAlgorithm.data') !== null;
@@ -2711,10 +2710,10 @@ try {
     const broken = s.createStorage({ key: k }).load();
     const kept = localStorage.getItem(k) === '{broken';
     localStorage.removeItem(k);
-    return JSON.stringify({ firstEmpty: first.ok && first.empty, w: w.ok, same: JSON.stringify(back.data) === JSON.stringify(d), prodKeyUsed, brokenCode: broken.error?.code, kept, left: localStorage.length });
+    return JSON.stringify({ firstEmpty: first.ok && first.empty, w: w.ok, same: JSON.stringify(back.data) === JSON.stringify(d), schemaVersion: back.schemaVersion, prodKeyUsed, brokenCode: broken.error?.code, kept, left: localStorage.length });
   })`);
   const o51 = JSON.parse(r51);
-  check("5-1 実際のlocalStorageで保存・読み込み・破損検出が動作し、既存データを壊さない(検証用キーのみ使用・後始末済み)", o51.firstEmpty && o51.w && o51.same && o51.brokenCode === "INVALID_JSON" && o51.kept && o51.left === 1 && o51.prodKeyUsed, r51);
+  check("5-1 実際のlocalStorageで保存・読み込み・破損検出が動作し、既存データを壊さない(検証用キーのみ使用・後始末済み)", o51.firstEmpty && o51.w && o51.same && o51.schemaVersion === SCHEMA_VERSION && o51.brokenCode === "INVALID_JSON" && o51.kept && o51.left === 1 && o51.prodKeyUsed, r51);
   check("5-1 検証用キーの操作は本番の保存キーの内容を変更しない", (await ev(`localStorage.getItem(${JSON.stringify(SEED_STORAGE_KEY)})`)) === seedEnvelopeText({ listMode: detailForExisting ? "detail" : "compact" }));
 
   // ===== STEP 5-2: グループのデータ管理(追加・名前変更・削除・並び替えの永続保存) =====
@@ -2779,7 +2778,7 @@ try {
   await click("[data-role=add-form] [data-role=cancel]");
   await reloadKeep();
   check("5-2 追加: 再読み込み後もグループが保持される", JSON.stringify(await names()) === JSON.stringify(["新規A", "日本語のグループ 名", "新規B"]), JSON.stringify(await names()));
-  check("5-2 追加: 再読み込み後も保存データの形式が正しく(schemaVersion 1)、手順・設定は初期値のまま", (await persisted()).schemaVersion === 1 && (await persisted()).data.algorithms.length === 0);
+  check(`5-2 追加: 再読み込み後も保存データの形式が正しく(schemaVersion ${SCHEMA_VERSION})、手順・設定は初期値のまま`, (await persisted()).schemaVersion === SCHEMA_VERSION && (await persisted()).data.algorithms.length === 0);
 
   // 名前変更
   await begin52("seed");
@@ -3298,6 +3297,7 @@ try {
   check("5-5 ハンドルは表示高さ26px・縦タップ領域44pxを確保", handleMetrics55.length > 0 && handleMetrics55.every((m) => Math.abs(m.height - 26) < 1 && m.top === "-9px" && m.bottom === "-9px"));
 
   await click("[data-role=mode-detail]");
+  await click("[data-role=reorder-toggle]");
   await ev("window.scrollTo(0,0);true");
   await wait();
   const autoBox55 = await ev(`(()=>{const h=document.querySelector('.algo-row:first-child [data-role=drag-handle]').getBoundingClientRect();return {x:h.x+h.width/2,y:h.y+h.height/2,width:window.innerWidth,height:window.innerHeight,devicePixelRatio:window.devicePixelRatio,scrollHeight:document.documentElement.scrollHeight,scrollable:document.documentElement.scrollHeight>window.innerHeight+20}})()`);
@@ -3364,10 +3364,10 @@ try {
   await click("[data-role=reorder-toggle]");
   check("5-5 グループ別・詳細表示でも自由順ドラッグを利用できる", (await ev(`document.querySelectorAll('[data-role=drag-handle]').length`)) === (await ids()).length);
   await click("[data-role=mode-compact]");
+  await click("[data-role=reorder-toggle]");
   const groupCompact55 = await ev(`JSON.stringify({handles:document.querySelectorAll('[data-role=drag-handle]').length,rows:document.querySelectorAll('.algo-row').length,mode:document.querySelector('[data-role=mode-compact]')?.getAttribute('aria-pressed'),reorder:document.querySelector('[data-role=reorder-toggle]')?.textContent})`).then(JSON.parse);
-  check("5-5 グループ別・簡易表示でも自由順ドラッグを利用できる", groupCompact55.handles === (await ids()).length, JSON.stringify(groupCompact55));
+  check("5-5 グループ別・簡易表示でも自由順ドラッグを利用できる", groupCompact55.handles === (await ids()).length && groupCompact55.reorder === "並び替え完了", JSON.stringify(groupCompact55));
   await send("Emulation.setTouchEmulationEnabled", { enabled: false });
-
   // ===== STEP 5-6: 初期方向・一覧表示モードの永続保存 =====
   await setSeedMode("off");
   await go("#/all");
@@ -3444,13 +3444,13 @@ try {
   await sleep(700);
   const reloadedMode56 = await modeIs();
   saved56 = await persisted();
-  check("5-6 初期方向と表示モードは再読み込み後も復元し、保存キー・schemaVersionを維持", reloadedMode56[failedMode56 === "compact" ? "compact" : "dp"] && eq(saved56.data.settings.orientation, { top: 1, front: 2 }) && saved56.data.settings.listMode === failedMode56 && saved56.schemaVersion === 1 && await lsOnlyProd());
+  check("5-6 初期方向と表示モードは再読み込み後も復元し、保存キー・schemaVersionを維持", reloadedMode56[failedMode56 === "compact" ? "compact" : "dp"] && eq(saved56.data.settings.orientation, { top: 1, front: 2 }) && saved56.data.settings.listMode === failedMode56 && saved56.schemaVersion === SCHEMA_VERSION && await lsOnlyProd());
   check("5-6 画面設定の保存後も手順とグループは同一", eq(saved56.data.groups, before56.data.groups) && eq(saved56.data.algorithms, before56.data.algorithms));
   await ev("Storage.prototype.setItem=Storage.prototype.__settingsBase;delete Storage.prototype.__settingsBase;delete Storage.prototype.__settingsWrites");
 
   // ===== STEP 5-7: 100/500/1,000件の実画面表示・操作・保存確認 =====
   const scaleEnvelope = (count) => {
-    const groups = Array.from({ length: 10 }, (_, index) => ({ id: `scale-g${index}`, name: `計測グループ${index}` }));
+    const groups = Array.from({ length: 10 }, (_, index) => ({ id: `scale-g${index}`, name: `計測グループ${index}`, thumbnail: createDefaultThumbnailSettings() }));
     const data = {
       groups,
       algorithms: Array.from({ length: count }, (_, index) => ({
@@ -3461,6 +3461,7 @@ try {
         comment: `測定コメント ${index}\n複数行コメント`,
         status: index % 3,
         initial: index % 2 ? { mode: "auto", command: "", colors: null } : { mode: "command", command: "R U R'", colors: null },
+        thumbnail: null,
       })),
       settings: { orientation: { top: 2, front: 0 }, listMode: "detail" },
     };

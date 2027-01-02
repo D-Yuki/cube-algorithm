@@ -1,4 +1,4 @@
-import { resolveRoute, safeFromHash, safeInitialReturn } from "./routes.js";
+import { resolveRoute, safeFromHash, safeInitialReturn, safeThumbnailReturn } from "./routes.js";
 import { el, link, button } from "./dom.js";
 import { getLoadError, retryLoad } from "../data/store.js";
 import { renderHome } from "./screens/home.js";
@@ -7,6 +7,7 @@ import { renderAlgorithmForm, clearSession } from "./screens/algorithm-form.js";
 import { renderPlayer } from "./screens/player.js";
 import { renderInitialState } from "./screens/initial-state.js";
 import { renderSettings } from "./screens/settings.js";
+import { renderThumbnailSettings } from "./screens/thumbnail-settings.js";
 import { runCleanup } from "./screen-cleanup.js";
 import { clearGuard } from "./nav-guard.js";
 
@@ -77,7 +78,7 @@ export function renderScreen(layout, hash) {
   main.replaceChildren();
   runCleanup(); // 前の画面の3Dプレイヤー等を取り除く
   clearGuard(); // 未保存確認はフォーム画面が自身の描画時に再登録する
-  if (!route || !["new", "edit", "initial"].includes(route.screen.name)) clearSession();
+  if (!route || !["new", "edit", "initial", "thumbnail"].includes(route.screen.name)) clearSession();
 
   const loadError = getLoadError();
   if (loadError) {
@@ -104,9 +105,10 @@ export function renderScreen(layout, hash) {
     const from = ["new", "edit", "play"].includes(screen.name) ? safeFromHash(query.get("from")) : null;
     // 初期状態設定は、登録・編集フォーム（ret）へ戻る。
     const ret = screen.name === "initial" ? safeInitialReturn(param, query.get("ret")) : null;
+    const thumbnailReturn = screen.name === "thumbnail" ? safeThumbnailReturn(param, query.get("ret")) : null;
     // 設定は、遷移元（from: ホーム・グループ別一覧・全手順一覧）へ戻る。不正・未指定ならホーム。
     const settingsFrom = screen.name === "settings" ? safeFromHash(query.get("from")) : null;
-    backTarget = from ?? ret ?? settingsFrom ?? screen.parent;
+    backTarget = from ?? ret ?? thumbnailReturn ?? settingsFrom ?? screen.parent;
     back.href = backTarget;
   }
   // 設定ボタンは、一覧画面からは遷移元を引き継ぐ（それ以外はホームへ戻る）。
@@ -121,10 +123,11 @@ export function renderScreen(layout, hash) {
     renderAlgorithmForm(main, { mode: screen.name, id: param, query, backHash: backTarget });
   } else if (screen.name === "play") screenTitle = renderPlayer(main, param);
   else if (screen.name === "initial") renderInitialState(main, { id: param, backHash: backTarget });
+  else if (screen.name === "thumbnail") renderThumbnailSettings(main, { id: param, backHash: backTarget });
   else if (screen.name === "settings") renderSettings(main, { backHash: backTarget });
   document.title = `${screenTitle} - Cube アルゴリズム`;
   title.textContent = screenTitle;
-  if (["home", "group", "all", "new", "edit", "play", "initial", "settings"].includes(screen.name)) return;
+  if (["home", "group", "all", "new", "edit", "play", "initial", "thumbnail", "settings"].includes(screen.name)) return;
 
 
   main.append(el("p", "note", `仮画面（詳細はSTEP ${screen.step}で実装）`));

@@ -352,3 +352,22 @@ cube-algorithm/
 - `notation.js`のcanonical modifierとcubing.js playback Algで`2`/`2'`の符号を保持する。逆手順では`2`と`2'`を入れ替える。半回転は各1手であり、既存schema/localStorage形を変更しない。
 - 専用キーの2と'は押下順に関係なく`2'`を作る。通常入力の`R'2`は受理し、確定時は保存・表示・コピー・JSON復元・テキスト出力とも`R2'`に統一する。他の原文は正規化しない。
 - cubing.js 0.66.1の`AlgIndexer.currentMoveInfo(timestamp)`で正負半回転の途中`fraction`と`move.amount`の符号を比較する。限定UIでplayer indexer、逆手順、1手境界、pause/resume、loopへの反映を検証する。
+
+## 24. 追加確定事項（アップデート第2弾 サムネイル STEP1/STEP2）
+
+- 依存方針: STEP1は画面なしのデータ・core処理と自動検証を実装する。cubing.jsは既存固定の0.66.1を使い、KPatternから色配列を得るが、サムネイル生成時にsolverやTwistyPlayerを実行・生成しない。画面と一覧統合はSTEP2、UI統合テスト・公開はSTEP3。
+- schema v2の標準設定: `group.thumbnail = { kind: "none"|"top"|"cube", colorMode: { mode: "all"|"gray"|"selected", colors: number[] } }`。selectedのcolorsは重複しない色ID 0..5。向きはグループ設定に含めない。
+- schema v2の手順個別設定: `algorithm.thumbnail`は`null`（グループ標準を継承）、または`{ kind, colorMode, orientation, colors }`。`orientation`は`null`なら現在のアプリ初期方向に追従し、非nullなら24方向のうち明示された方向を使う。`colors`はnullなら現在の手順初期状態から生成し、非nullなら表示用の54色（0..6、gray=6）を標準方向U緑/F白のbody/sticker座標で保持する。手動色変更時は生成済み54色をmaterializeしてから対応ステッカーだけを書き換える。このスナップショットは初期状態変更後も維持し、「初期状態から自動生成」時だけ確認を経てnullへ戻す。
+- 初期状態からの色生成: `core/thumbnail.js`が`notation.js`、`loadKpuzzle`、`rotationsOf`、`patternToColors`、既存色方向変換を使う。autoはアプリ方向algと登録コマンドの逆列、commandはアプリ方向algと初期状態command、manualは保存54色を入力として扱う。生成結果を`INITIAL_FACE_COLORS`へ幾何回転して正規化する。manualを含めsolverの妥当性判定は行わず、表示用なので色数・物理妥当性を要求しない。
+- 色方向変換: 既存`rotateColorsToCenters`の位置置換を、値が任意の54要素配列にも使えるpure helperへ分離する。通常の初期状態色配列は従来どおり厳格な色/センター検証を先に行う。thumbnail paletteではgrayや重複色を許したまま、source/target center orientationだけからステッカー位置を変換する。
+- 表示セル変換: 上面図は5×5 cross上のU面9セルとB/L/R/Fのrow 0各3セル。立体図はU/F/Rの27ステッカーをisometric SVG cellとして出し、奥側B/Lのrow 0各3セルも常設の補助帯として出す。各表示cellはcanonical body座標の`stickerIndex`へ結び付け、色編集はそのindexを更新する。回転後もcell mapを再計算し同じステッカーに追従させる。
+- 色表示とSVG: allは基礎色を表示、grayは全cellをgray、selectedは選択外だけgrayへ写像する。`renderThumbnailSvg`は21/33 cell mapと固定パレットからSVG文字列を生成し、kind=noneでは図形を生成しない。全セルに黒strokeを付け、外部入力をmarkupへ挿入しない。
+- 方向操作: 上下左右は現在の表示座標に対する固定right/up軸の90度回転として扱い、24方向を生成する。各orientationから表示cell mapを再計算し、塗色値はcanonical sticker indexに保持する。
+- 永続化・互換性: v1 envelopeを読み込むときは、読み取りのみで全groupへ`{kind:"none",colorMode:{mode:"all",colors:[]}}`、全algorithmへ`thumbnail:null`を追加したv2相当working dataへ移行する。読み込みだけではlocalStorageを書き換えない。次の明示保存ではschema v2として保存する。JSON backup parserはv1/v2を受理して検証後の現行データを返し、exportはv2を出す。未対応version・破損・保存失敗の既存保護を維持する。
+- 個別設定と移動: algorithm.thumbnail=nullは常に所属groupを解決先とする。algorithm.thumbnailオブジェクトはgroup変更で書き換えない。updateAlgorithmはthumbnail未指定のdraftでは既存個別値を維持し、明示nullは解除、明示objectは更新する。STEP2フォームdraftはthumbnailを保持し、子設定画面の「確定」で親draftへ反映、親フォームの保存操作だけで永続化する。新規手順はthumbnail=nullで開始する。
+- STEP2 UI: `/thumbnail/:id?ret=...` routeは有効な同一手順フォームだけへ戻し、親フォームsessionを維持する。図示一覧は共通のSVG文字列をDOM化し、group/algorithm/方向をkeyとするPromise cacheで重複生成を抑止する。非同期結果は接続済みの対象要素だけへ反映し、各行の失敗を個別placeholderへ閉じ込める。3D Playerは生成しない。個別編集のSVGセルにはcanonical sticker indexを付け、rear 6を含む表示cell mapと色塗りを対応させる。
+- 検証: `check:data`へ方向24通り・inverse回転・21/33 cellの一意性と対応、rear 6 cell、色フィルター/paint、3方式の色生成、group継承/個別設定/解除・初期変更時の更新/保持、v1 migration、backup/restore、保存失敗時保護、既存initial/command/status非変更、フォームdraftのthumbnail未指定/明示null/objectを追加する。STEP2では`check-targeted-ui.mjs --thumbnail-only`を実施。全UI回帰、Android実機、公開環境確認はSTEP3で行い、STEP2の限定suiteで代替しない。
+
+## 25. 追加確定記録（アップデート第1弾 Android実機確認）
+
+- ユーザー報告: 公開後Android実機の確認は10/10 PASS。既存データ保持、3Dプレビュー、3D再生、専用キーボード、通常キーボード、180度回転方向、逆手順/1手操作、backup/restore、オフラインpreview、オフライン再生を確認し、アップデート第1弾を完了扱いとする。iOS確認結果は含まれない。

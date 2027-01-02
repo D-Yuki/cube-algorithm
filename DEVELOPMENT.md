@@ -64,7 +64,7 @@ ChatGPTで設計・指示を作成し、VSCodeのGitHub Copilotで実装、利�
 - [ ] 12. 最終確認（進行中。残る実機・環境確認の完了後にのみ完了扱い）
   - 本番buildは再生画面の製品コード変更後に成功済み（cubing.js由来の大容量chunk warningのみ。以後、製品コード変更なし）。今回の`check:data` 356/356、STEP 4-5限定UI 88/88、STEP 8限定UI 12/12、STEP 9限定UI 13/13、STEP 7-B限定UI 31/31、公開URL PWA限定UI 4/4、全体UI 902/902（NG 0）がPASS。再生画面の既定は登録初期状態・停止であること、STEP 7-B再生検査では完成状態を基準とするため`solved-start`を明示してKPatternを完全比較することを確認。PWAでは34 precache URL、オフライン再読込時のデータ不変性、未読込3D chunkからの起動を確認。全体UIで見つかった旧開始状態前提3件をrunner側で新仕様に適合させ、検証強度を維持して再確認した。
   - 本番buildは再生画面の製品コード変更後に成功済み（cubing.js由来の大容量chunk warningのみ。以後、製品コード変更なし）。今回の`check:data` 356/356、STEP 4-5限定UI 88/88、STEP 8限定UI 12/12、STEP 9限定UI 13/13、STEP 7-B限定UI 31/31、公開URL PWA限定UI 4/4、全体UI 902/902（NG 0）がPASS。再生画面の既定は登録初期状態・停止であること、STEP 7-B再生検査では完成状態を基準とするため`solved-start`を明示してKPatternを完全比較することを確認。PWAでは34 precache URL、オフライン再読込時のデータ不変性、未読込3D chunkからの起動を確認。全体UIで見つかった旧開始状態前提3件をrunner側で新仕様に適合させ、検証強度を維持して再確認した。
-  - 追加依頼（公開前検証）: manual状態のproduction Workerを`?worker&url`経由のself-contained bundleへrouteし、`R2`/`R2'`の符号保持と`R'2` aliasを確定。fresh manual previewはPlayer生成直後にsetupを適用し、`experimentalModel.currentPattern.get()`を準備完了条件にしてloading停滞を解消。`check:data` 380/380、限定UI STEP 6-5 34/34・7-1 12/12・7-B 33/33・STEP 8 16/16、各色9マスの物理不正配置拒否、Worker wrapperの非対象module Worker/options転送・再import冪等性を確認。STEP 8の16項目には保存済みmanualからのfresh-load描画と、色数を各9個に保つ物理不正fixtureの反映拒否を含む。修正後の全体`check:ui`は909/909 PASS、NG 0。テスト条件・しきい値の緩和なし。production subpath build成功、PWA 7/7で44 precache URL全件・hash変更後のbuild cache ID・旧cache cleanup・online/offline manual preview/playerを確認。今回のPages成果物45ファイルからfixture・scratch・個人メール文字列なし。Android実機・iOSでの公開後確認は未実施。IIFE export-nameと500kB超chunk warningは残る。
+  - 追加依頼（公開前検証）: manual状態のproduction Workerを`?worker&url`経由のself-contained bundleへrouteし、`R2`/`R2'`の符号保持と`R'2` aliasを確定。fresh manual previewはPlayer生成直後にsetupを適用し、`experimentalModel.currentPattern.get()`を準備完了条件にしてloading停滞を解消。`check:data` 380/380、限定UI STEP 6-5 34/34・7-1 12/12・7-B 33/33・STEP 8 16/16、各色9マスの物理不正配置拒否、Worker wrapperの非対象module Worker/options転送・再import冪等性を確認。STEP 8の16項目には保存済みmanualからのfresh-load描画と、色数を各9個に保つ物理不正fixtureの反映拒否を含む。修正後の全体`check:ui`は909/909 PASS、NG 0。テスト条件・しきい値の緩和なし。production subpath build成功、PWA 7/7で44 precache URL全件・hash変更後のbuild cache ID・旧cache cleanup・online/offline manual preview/playerを確認。今回のPages成果物45ファイルからfixture・scratch・個人メール文字列なし。IIFE export-nameと500kB超chunk warningは残る。
   - 公開前のsubpath本番build成功（cubing.js由来の500kB超chunk warningのみ）。commit `fb78b4c`をGitHub no-reply addressで作成して`main`へpush。Actions run `53034538817`はcheck:data/build/upload/deploy全step success。公開URLのHTMLが今回のbuild資産を参照することを確認し、deploy完了後のPWA限定runnerは4/4 PASS（初回実行はオフライン再読込時にCDP例外終了したため、deploy完了後に再実行）。34件のprecache、オフライン再読込時の登録data不変、未読込3D chunkの起動を確認。
   - 仕様と実装を照合: 1キーlocalStorage保存と失敗時保護、JSON構造/コマンド/手動色配置の物理検証、復元時の原子性と現在方向への色配置回転、設定方向変更時の54マス全体回転とコマンド原文不変、Service Workerが登録データを扱わないことを確認。機能修正は不要だった。
   - 最終Androidチェックリスト（12項目。既存の11-3実機確認10/10とは別の最終確認）:
@@ -81,6 +81,22 @@ ChatGPTで設計・指示を作成し、VSCodeのGitHub Copilotで実装、利�
     11. [ ] アプリ使用中に更新を検出したとき既存画面を強制更新せず、通常の再起動後に新しい版を起動する。
     12. [ ] 更新後にJSON出力/復元と通常の3D再生を再確認し、保存データが更新前と一致する。
   - 未完了: 上記チェックリストの実機確認、公開PWA更新後の実機データ保持、Pages上のsolver Worker実行、iOS実機確認。STEP 12はこれらの確認後にのみ完了とする。
+
+## アップデート第1弾 完了記録
+
+- ユーザー報告による公開後Android実機確認: 10/10 PASS。確認項目は既存データ保持、3Dプレビュー、3D再生、専用キーボード、通常キーボード、180度回転方向、逆手順/1手操作、JSON backup/restore、オフラインpreview、オフライン再生。アップデート第1弾を完了とする。iOS実機は未確認。
+- 既存のSTEP 12追加 checklist（例: 異なる方向間でのmanual backup/restore詳細、iOS）は今回の10項目報告に含まれると推測せず、プロジェクト全体の残件として維持する。
+
+## アップデート第2弾 サムネイル
+
+- 確定仕様は`SPECIFICATION.md`「アップデート第2弾：サムネイル」を参照。STEP1のデータ/core基盤とSTEP2の画面実装を完了。全UI回帰、Android実機、公開環境確認はSTEP3で行う。
+- [x] STEP1: データ構造、schema移行、thumbnail core、backup/restore、data suite、buildを完了。現行`npm.cmd run check:data` 407/407 PASS、`npm.cmd run build`成功。
+- STEP1実装範囲: group標準/手順個別設定、schema v1無書込migrationとv2保存、JSON backup v1/v2互換、初期状態3方式からの色生成、21/33セル写像、24方向回転、表示色/セル塗替え、SVG生成。自動生成はKPatternを使い、solver実行とTwistyPlayer生成は行わない。
+- buildは成功したが、既存のIIFE output name警告と500kB超chunk警告が出力された。今回のSTEP1ではbuild設定・依存を変更していない。
+- [x] STEP2: 図示一覧、グループ標準設定、専用「サムネイルの設定」画面、フォームdraft連携を実装。`node scripts/check-targeted-ui.mjs --thumbnail-only` 12/12 PASS。4列の320/360/390/412px表示、group設定、4項目の単一展開、rear 6マスpaint、再生成/全設定リセットの確認、保存・離脱guardを確認。
+- [ ] STEP3: 公開検証中。`npm.cmd run check:data` 407/407、`node scripts/check-targeted-ui.mjs --thumbnail-only` 12/12、SVG performance suite、Pagesサブパスproduction build、PWA suite 7/7 PASS。ユーザー実行の全UI回帰は`app/update2-ui-final2.log`で909/909 PASS、NG 0。
+- 全UI回帰前に、schema v2保存に必要なgroup/algorithm thumbnailを既存localStorage fixtureへ追加し、schema version期待値を`SCHEMA_VERSION`へ合わせた。STEP5-5は表示モード切替で製品が並び替えを解除する仕様に合わせ、テストで再有効化してハンドルと完了状態を検証する。単独runner案は`EXPECTED_FACES`のscopeを壊したため全撤回し、既存suiteの全検証を維持した状態で909/909を確認。検証条件の削除・skip・緩和なし。schema v1の読み込みmigrationとbackup互換テストは維持。
+- Android実機確認は未実施。公開後のサムネイル表示・編集・3D再生・PWA基本動作を確認し、Android確認はユーザー実施後に記録する。STEP3は公開環境確認とAndroid実機確認後に完了とする。
 
 ## 方針
 HTML/CSS/JavaScriptを基本とし、必要に応じnpmとビルドツールを採用する。技術構成・再利用コード・ファイル構成案・注意事項は TECHNICAL_DESIGN.md を参照する（承認までは案）。各段階でテスト結果、未解決事項、変更ファイルを記録し、確認後にGitコミットする。未実施テストを成功扱いしない。

@@ -4,6 +4,7 @@ import { attachDragReorder } from "../drag-reorder.js";
 import { setCleanup } from "../screen-cleanup.js";
 import { parseCommand } from "../../core/notation.js";
 import * as store from "../../data/store.js";
+import { createThumbnailSvg, resolveThumbnailCached } from "../thumbnail-view.js";
 
 // 画面内の一時的なUI状態（データではない）。一覧へ入るたびに初期化する。
 const ui = { sort: "free", reorder: false, notice: "" };
@@ -20,9 +21,48 @@ function moveCountText(command) {
   return r.ok ? `${r.moveCount}手` : "コマンド不正";
 }
 
+function buildThumbnailRow(a, { fromPath, rerender }) {
+  const li = el("li", "thumbnail-cell");
+  li.dataset.id = a.id;
+  const playHash = withFrom(`#/play/${encodeURIComponent(a.id)}`, fromPath);
+  const image = link("", playHash, "thumbnail-image");
+  image.dataset.role = "thumbnail";
+  image.setAttribute("aria-label", `${a.name}を再生`);
+  const placeholder = el("span", "thumbnail-placeholder", "生成中");
+  image.append(placeholder);
+
+  const name = link(a.name, playHash, "thumbnail-name");
+  name.dataset.role = "algo-name";
+  const statusInfo = store.STATUSES[a.status];
+  const status = button(statusInfo.label, "status", `btn status-btn status-${statusInfo.key}`);
+  status.setAttribute("aria-label", `${a.name}の習得状況: ${statusInfo.label}（タップで変更）`);
+  status.addEventListener("click", () => {
+    const result = store.cycleStatus(a.id);
+    ui.notice = result.ok ? "" : result.error ?? result.errors?.general ?? "習得状況を保存できませんでした。もう一度お試しください。";
+    rerender();
+  });
+  li.append(image, name, status);
+
+  const group = store.getGroup(a.groupId);
+  resolveThumbnailCached(group, a, store.getSettings().orientation).then((result) => {
+    if (!image.isConnected) return;
+    if (result.ok && result.svg) {
+      const svg = createThumbnailSvg(result.svg);
+      if (svg) image.replaceChildren(svg);
+      else image.replaceChildren(el("span", "thumbnail-placeholder", "表示できません"));
+    } else if (result.ok) {
+      image.replaceChildren(el("span", "thumbnail-placeholder thumbnail-none", "図なし"));
+    } else {
+      image.replaceChildren(el("span", "thumbnail-placeholder thumbnail-error", "表示できません"));
+    }
+  });
+  return li;
+}
+
 function buildRow(a, { groupId, fromPath, showGroup, index, total, rerender }) {
   const li = el("li", "algo-row");
   li.dataset.id = a.id;
+  if (store.getListMode() === "thumbnail") return buildThumbnailRow(a, { fromPath, rerender });
   const compact = store.getListMode() === "compact";
   if (compact && ui.reorder) li.classList.add("reorder");
 
@@ -123,13 +163,15 @@ function build(main, { groupId, fromPath, summaryLabel, newHash, showGroup }, re
   const add = link("新規登録", newHash, "btn");
   add.dataset.role = "add-algorithm";
   controls.append(add);
-  const reorder = button(ui.reorder ? "並び替え完了" : "並び替え", "reorder-toggle");
-  reorder.disabled = ui.sort !== "free" || (!ui.reorder && list.length < 2);
-  reorder.addEventListener("click", () => {
-    ui.reorder = !ui.reorder;
-    rerender();
-  });
-  controls.append(reorder);
+  if (store.getListMode() !== "thumbnail") {
+    const reorder = button(ui.reorder ? "並び替え完了" : "並び替え", "reorder-toggle");
+    reorder.disabled = ui.sort !== "free" || (!ui.reorder && list.length < 2);
+    reorder.addEventListener("click", () => {
+      ui.reorder = !ui.reorder;
+      rerender();
+    });
+    controls.append(reorder);
+  }
   main.append(controls);
 
   if (ui.notice) {
@@ -142,12 +184,13 @@ function build(main, { groupId, fromPath, summaryLabel, newHash, showGroup }, re
   const modeBar = el("div", "mode-bar");
   modeBar.setAttribute("role", "group");
   modeBar.setAttribute("aria-label", "表示モード");
-  for (const [key, label] of [["compact", "簡易表示"], ["detail", "詳細表示"]]) {
+  for (const [key, label] of [["compact", "簡易表示"], ["detail", "詳細表示"], ["thumbnail", "図示一覧"]]) {
     const b = button(label, `mode-${key}`, "btn sort-btn");
     b.setAttribute("aria-pressed", String(store.getListMode() === key));
     b.addEventListener("click", () => {
       const result = store.setListMode(key);
       ui.notice = result.ok ? "" : result.error ?? "表示モードを保存できませんでした。もう一度お試しください。";
+      ui.reorder = false;
       rerender();
     });
     modeBar.append(b);
@@ -169,7 +212,7 @@ function build(main, { groupId, fromPath, summaryLabel, newHash, showGroup }, re
   main.append(sortBar);
   main.append(modeBar);
 
-  if (ui.reorder) {
+  if (ui.reorder && store.getListMode() !== "thumbnail") {
     main.append(el("p", "note", "つまみをドラッグするか、↑↓で順序を変更できます（自由順のみ）。"));
   } else if (ui.sort !== "free") {
     main.append(el("p", "note", "名前順・習得状況順では並び替えできません（自由順の並びは保持されます）。"));
@@ -182,7 +225,9 @@ function build(main, { groupId, fromPath, summaryLabel, newHash, showGroup }, re
     return;
   }
 
-  const ul = el("ul", store.getListMode() === "compact" ? "algo-list compact" : "algo-list");
+  const listMode = store.getListMode();
+  const listClass = listMode === "compact" ? "algo-list compact" : listMode === "thumbnail" ? "algo-list thumbnail-list" : "algo-list";
+  const ul = el("ul", listClass);
   ul.dataset.role = "algo-list";
   list.forEach((a, index) => {
     ul.append(buildRow(a, { groupId, fromPath, showGroup, index, total: list.length, rerender }));

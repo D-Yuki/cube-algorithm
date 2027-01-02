@@ -3,7 +3,7 @@ import { loadKpuzzle } from "../core/initial-state.js";
 import { COLOR_INFO, FACES, rotateColorsToCenters } from "../core/cube-colors.js";
 import { orientationFaces } from "../core/orientation.js";
 import { generateId, randomToken } from "./id.js";
-import { cloneAppData, DATA_FORMAT, SCHEMA_VERSION, toEnvelope, validateAppData } from "./schema.js";
+import { cloneAppData, DATA_FORMAT, LEGACY_SCHEMA_VERSION, migrateAppData, SCHEMA_VERSION, toEnvelope, validateAppData } from "./schema.js";
 
 const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const STATUS_LABELS = ["未習", "練習中", "習得済"];
@@ -60,14 +60,14 @@ export async function parseBackupText(text) {
   if (!object(envelope) || envelope.format !== DATA_FORMAT || !Number.isInteger(envelope.schemaVersion)) {
     return { ok: false, error: "バックアップの形式が不正です。" };
   }
-  if (envelope.schemaVersion !== SCHEMA_VERSION) {
+  if (![LEGACY_SCHEMA_VERSION, SCHEMA_VERSION].includes(envelope.schemaVersion)) {
     return { ok: false, error: `未対応のバックアップ形式です（schemaVersion=${envelope.schemaVersion}）。` };
   }
   if (typeof envelope.appVersion !== "string") return { ok: false, error: "バックアップのappVersionが不正です。" };
-  const validation = await validateBackupData(envelope.data);
+  const data = migrateAppData(envelope.data, envelope.schemaVersion);
+  const validation = await validateBackupData(data);
   if (!validation.ok) return { ok: false, error: `バックアップデータが不正です: ${validation.errors.join(" / ")}` };
-  const data = canonicalizeDataCommands(envelope.data);
-  return { ok: true, data, appVersion: envelope.appVersion };
+  return { ok: true, data: canonicalizeDataCommands(data), appVersion: envelope.appVersion };
 }
 
 export function mergeBackupData(imported, current, { conflict = "skip", random = randomToken } = {}) {
@@ -91,7 +91,7 @@ export function mergeBackupData(imported, current, { conflict = "skip", random =
     const id = usedIds.has(group.id) ? generateId("g", usedIds, random) : group.id;
     usedIds.add(id);
     groupIds.set(group.id, id);
-    merged.groups.push({ id, name: group.name });
+    merged.groups.push({ id, name: group.name, thumbnail: structuredClone(group.thumbnail) });
     groupsAdded++;
   }
 

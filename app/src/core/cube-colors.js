@@ -83,9 +83,8 @@ export function isValidColorLayout(colors) {
 
 // 色配置自身のセンター方向を読み取り、指定されたセンター方向へキューブ全体を回転する。
 // センター以外のステッカー内容は検証せず、そのまま幾何学的に移動する。
-export function rotateColorsToCenters(colors, targetCenters) {
-  if (!isValidColorLayout(colors) || !isValidCenterColors(targetCenters)) return null;
-  const sourceCenters = FACES.map((_, face) => colors[face * 9 + 4]);
+export function rotateStickerValues(values, sourceCenters, targetCenters) {
+  if (!Array.isArray(values) || values.length !== 54 || !isValidCenterColors(sourceCenters) || !isValidCenterColors(targetCenters)) return null;
   const targetFaceOf = new Map(targetCenters.map((color, face) => [color, face]));
   const axes = [3, 0, 2].map((face) => FACE_NORMALS[targetFaceOf.get(sourceCenters[face])]);
   const destinationByPoint = new Map();
@@ -103,10 +102,16 @@ export function rotateColorsToCenters(colors, targetCenters) {
       const normal = rotateVector(FACE_NORMALS[face], axes);
       const destination = destinationByPoint.get(`${pointKey(cubie)}|${pointKey(normal)}`);
       if (destination === undefined) return null;
-      rotated[destination] = colors[sourceIndex];
+      rotated[destination] = values[sourceIndex];
     }
   }
   return rotated;
+}
+
+export function rotateColorsToCenters(colors, targetCenters) {
+  if (!isValidColorLayout(colors) || !isValidCenterColors(targetCenters)) return null;
+  const sourceCenters = FACES.map((_, face) => colors[face * 9 + 4]);
+  return rotateStickerValues(colors, sourceCenters, targetCenters);
 }
 
 // 各色がちょうど9マスか（物理的な妥当性ではなく、枚数だけの確認）。

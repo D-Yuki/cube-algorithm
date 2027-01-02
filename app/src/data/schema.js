@@ -3,13 +3,15 @@
 
 import { isValidColorLayout, hasNineOfEach } from "../core/cube-colors.js";
 import { DEFAULT_ORIENTATION, isValidOrientation } from "../core/orientation.js";
+import { createDefaultThumbnailSettings, cloneThumbnailSettings, cloneThumbnailOverride, isValidThumbnailSettings, isValidThumbnailOverride } from "../core/thumbnail.js";
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
+export const LEGACY_SCHEMA_VERSION = 1;
 export const DATA_FORMAT = "cube-algorithm-data";
 
 export const STATUS_COUNT = 3; // 0=未習 1=練習中 2=習得済
 export const INITIAL_MODE_KEYS = ["auto", "command", "manual"];
-export const LIST_MODES = ["compact", "detail"];
+export const LIST_MODES = ["compact", "detail", "thumbnail"];
 
 // 保存対象はこの形だけ。グループ・手順の配列の並びが「自由並び順」（別の順序番号は持たない）。
 // 画面の一時状態（編集中の下書き・開いている画面・並び替えモード・再生状態など）は含めない。
@@ -23,6 +25,16 @@ export const defaultSettings = () => ({
   orientation: { top: DEFAULT_ORIENTATION.top, front: DEFAULT_ORIENTATION.front },
   listMode: "compact",
 });
+
+export function migrateAppData(data, sourceVersion) {
+  if (sourceVersion === SCHEMA_VERSION) return data;
+  if (sourceVersion !== LEGACY_SCHEMA_VERSION || !isObject(data) || !Array.isArray(data.groups) || !Array.isArray(data.algorithms)) return null;
+  return {
+    ...data,
+    groups: data.groups.map((group) => ({ ...group, thumbnail: createDefaultThumbnailSettings() })),
+    algorithms: data.algorithms.map((algorithm) => ({ ...algorithm, thumbnail: null })),
+  };
+}
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const isNonEmptyString = (v) => typeof v === "string" && v.trim() !== "";
@@ -56,6 +68,7 @@ export function validateAppData(data) {
     if (!isNonEmptyString(g.name)) errors.push(`${where}: 名前が不正です`);
     else if (groupNames.has(g.name)) errors.push(`${where}: 名前が重複しています`);
     else groupNames.add(g.name);
+    if (!isValidThumbnailSettings(g.thumbnail)) errors.push(`${where}: サムネイル設定が不正です`);
   });
 
   const algoIds = new Set();
@@ -74,6 +87,7 @@ export function validateAppData(data) {
     if (typeof a.comment !== "string") errors.push(`${where}: コメントが文字列ではありません`);
     if (!Number.isInteger(a.status) || a.status < 0 || a.status >= STATUS_COUNT) errors.push(`${where}: 習得状況が不正です`);
     checkInitial(a.initial, where, errors);
+    if (!isValidThumbnailOverride(a.thumbnail)) errors.push(`${where}: 個別サムネイル設定が不正です`);
   });
 
   const s = data.settings;
@@ -86,7 +100,7 @@ export function validateAppData(data) {
 // 検証済みデータから既知の項目だけを複製する（呼び出し側のオブジェクトと参照を共有しない）。
 export function cloneAppData(data) {
   return {
-    groups: data.groups.map((g) => ({ id: g.id, name: g.name })),
+    groups: data.groups.map((g) => ({ id: g.id, name: g.name, thumbnail: cloneThumbnailSettings(g.thumbnail) })),
     algorithms: data.algorithms.map((a) => ({
       id: a.id,
       groupId: a.groupId,
@@ -95,6 +109,7 @@ export function cloneAppData(data) {
       comment: a.comment,
       status: a.status,
       initial: { mode: a.initial.mode, command: a.initial.command, colors: a.initial.colors === null ? null : [...a.initial.colors] },
+      thumbnail: cloneThumbnailOverride(a.thumbnail),
     })),
     settings: {
       orientation: { top: data.settings.orientation.top, front: data.settings.orientation.front },

@@ -3,6 +3,7 @@
 import { toEnvelope, DATA_FORMAT } from "../src/data/schema.js";
 import { STORAGE_KEYS } from "../src/data/storage-keys.js";
 import { DEFAULT_ORIENTATION } from "../src/core/orientation.js";
+import { createDefaultThumbnailSettings } from "../src/core/thumbnail.js";
 
 export const SEED_STORAGE_KEY = STORAGE_KEYS.data;
 export { DATA_FORMAT };
@@ -28,12 +29,12 @@ const ALGORITHMS = [
 export function seedData({ listMode = "detail" } = {}) {
   return {
     groups: [
-      { id: "tmp-g1", name: "OLL" },
-      { id: "tmp-g2", name: "PLL" },
-      { id: "tmp-g3", name: "F2L" },
-      { id: "tmp-g4", name: "その他" },
+      { id: "tmp-g1", name: "OLL", thumbnail: createDefaultThumbnailSettings() },
+      { id: "tmp-g2", name: "PLL", thumbnail: createDefaultThumbnailSettings() },
+      { id: "tmp-g3", name: "F2L", thumbnail: createDefaultThumbnailSettings() },
+      { id: "tmp-g4", name: "その他", thumbnail: createDefaultThumbnailSettings() },
     ],
-    algorithms: ALGORITHMS.map((a) => ({ comment: "", initial: { mode: "auto", command: "", colors: null }, ...a })),
+    algorithms: ALGORITHMS.map((a) => ({ comment: "", initial: { mode: "auto", command: "", colors: null }, thumbnail: null, ...a })),
     settings: { orientation: { top: DEFAULT_ORIENTATION.top, front: DEFAULT_ORIENTATION.front }, listMode },
   };
 }

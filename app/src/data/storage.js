@@ -1,7 +1,7 @@
 // localStorage への保存・読み込み（STEP 5-1）。localStorage を直接触るのはこのモジュールだけにする。
 // 方針: 異常を検出しても既存の保存データを削除・初期データで上書きしない。保存の失敗を成功として扱わない。
 
-import { SCHEMA_VERSION, DATA_FORMAT, createEmptyData, validateAppData, cloneAppData, toEnvelope } from "./schema.js";
+import { SCHEMA_VERSION, LEGACY_SCHEMA_VERSION, DATA_FORMAT, createEmptyData, migrateAppData, validateAppData, cloneAppData, toEnvelope } from "./schema.js";
 import { STORAGE_KEYS } from "./storage-keys.js";
 
 export const ERROR_CODES = Object.freeze({
@@ -66,13 +66,14 @@ export function createStorage({ backend = () => globalThis.localStorage, key = S
     if (!env || typeof env !== "object" || Array.isArray(env) || env.format !== DATA_FORMAT || !("schemaVersion" in env)) {
       return bad(ERROR_CODES.INVALID_STRUCTURE, ["保存データの外枠が不正です"]);
     }
-    if (!Number.isInteger(env.schemaVersion) || env.schemaVersion !== SCHEMA_VERSION) {
+    if (!Number.isInteger(env.schemaVersion) || ![LEGACY_SCHEMA_VERSION, SCHEMA_VERSION].includes(env.schemaVersion)) {
       return bad(ERROR_CODES.UNSUPPORTED_VERSION, [`schemaVersion=${String(env.schemaVersion)}（対応: ${SCHEMA_VERSION}）`]);
     }
-    const v = validateAppData(env.data);
+    const migratedData = migrateAppData(env.data, env.schemaVersion);
+    const v = validateAppData(migratedData);
     if (!v.ok) return bad(ERROR_CODES.INVALID_STRUCTURE, v.errors);
     blocked = false;
-    return { ok: true, empty: false, data: cloneAppData(env.data), schemaVersion: env.schemaVersion, appVersion: String(env.appVersion ?? "") };
+    return { ok: true, empty: false, data: cloneAppData(migratedData), schemaVersion: env.schemaVersion, appVersion: String(env.appVersion ?? "") };
   }
 
   // force: 読み込み異常を承知の上で上書きする場合のみ true（ユーザーの明示操作用。現段階では未使用）。

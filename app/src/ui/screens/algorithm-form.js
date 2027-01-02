@@ -2,6 +2,7 @@ import { el, link, button } from "../dom.js";
 import * as store from "../../data/store.js";
 import { canonicalizeCommandAliases } from "../../core/notation.js";
 import { setGuard, clearGuard } from "../nav-guard.js";
+import { resolveRoute, safeThumbnailReturn } from "../routes.js";
 import { createCommandKeyboard, describeCommand } from "../command-keyboard.js";
 
 // ===== コピー =====
@@ -60,7 +61,7 @@ function makeSession(key, editId, query) {
   let draft;
   if (editId !== null) {
     const a = store.getAlgorithm(editId);
-    draft = { name: a.name, groupId: a.groupId, command: a.command, comment: a.comment, status: a.status, initial: a.initial };
+    draft = { name: a.name, groupId: a.groupId, command: a.command, comment: a.comment, status: a.status, initial: a.initial, thumbnail: a.thumbnail };
   } else {
     const g = query.get("group");
     draft = {
@@ -70,6 +71,7 @@ function makeSession(key, editId, query) {
       comment: "",
       status: 0,
       initial: store.newInitialState(), // 新規登録の初期値は自動生成
+      thumbnail: null,
     };
   }
   return { key, draft, snapshot: JSON.stringify(draft), resume: false };
@@ -156,7 +158,11 @@ export function renderAlgorithmForm(main, { mode, id, query, backHash }) {
   };
   setGuard({
     isDirty,
-    allow: (hash) => hash.startsWith("#/initial/") || hash === formHash,
+    allow: (hash) => {
+      if (hash.startsWith("#/initial/") || hash === formHash) return true;
+      const route = resolveRoute(hash);
+      return route?.screen.name === "thumbnail" && safeThumbnailReturn(route.param, route.query.get("ret")) === formHash;
+    },
     onBlocked: requestLeave,
   });
 
@@ -290,6 +296,12 @@ export function renderAlgorithmForm(main, { mode, id, query, backHash }) {
   initLink.dataset.role = "initial-link";
   initLink.addEventListener("click", markResume);
   initRow.append(modeText, initLink);
+  const thumbnailRow = el("div", "field thumbnail-form-row");
+  thumbnailRow.append(el("span", "field-label", "サムネイル"));
+  const thumbnailLink = link("サムネイルの設定", `#/thumbnail/${encodeURIComponent(target)}?ret=${encodeURIComponent(formHash.replace(/^#/, ""))}`, "btn");
+  thumbnailLink.dataset.role = "thumbnail-settings-link";
+  thumbnailLink.addEventListener("click", markResume);
+  thumbnailRow.append(thumbnailLink);
   const initErr = el("p", "field-error");
   initErr.dataset.role = "error-initial";
   initErr.hidden = true;
@@ -324,7 +336,7 @@ export function renderAlgorithmForm(main, { mode, id, query, backHash }) {
     leaveTo(backHash);
   });
 
-  main.append(leave, nameF.wrap, groupF.wrap, cmdF.wrap, copyRow, check, kb, commentF.wrap, statusRow, initRow, initErr, storeErr, actions);
+  main.append(leave, nameF.wrap, groupF.wrap, cmdF.wrap, copyRow, check, kb, commentF.wrap, statusRow, initRow, thumbnailRow, initErr, storeErr, actions);
 
   if (editId !== null) {
     const delWrap = el("div", "field");
