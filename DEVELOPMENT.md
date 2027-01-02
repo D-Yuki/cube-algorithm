@@ -94,11 +94,11 @@ ChatGPTで設計・指示を作成し、VSCodeのGitHub Copilotで実装、利�
 - STEP1実装範囲: group標準/手順個別設定、schema v1無書込migrationとv2保存、JSON backup v1/v2互換、初期状態3方式からの色生成、上面21/立体27の表示セル写像、内部54色の保持、24方向回転、表示色/セル塗替え、SVG生成。自動生成はKPatternを使い、solver実行とTwistyPlayer生成は行わない。
 - buildは成功したが、既存のIIFE output name警告と500kB超chunk警告が出力された。今回のSTEP1ではbuild設定・依存を変更していない。
 - [x] STEP2: 図示一覧、グループ標準設定、専用「サムネイルの設定」画面、フォームdraft連携を実装。今回の表示改善で立体図をU/F/Rの27ステッカーへ変更しviewBox/表示枠の比率を一致、上面図四隅を透過、一覧間隔を2px/2px・状況ボタン24px・行間16pxに調整。既存`--thumbnail-only` 14/14 PASS。320/360/390/412pxで4列と横はみ出しなし、長い手順名の折り返し、要素間隔、設定preview比率、54色（非表示色を含む）の未保存破棄保持を確認。
-- [ ] STEP3: 表示改善の限定検証完了、再公開確認待ち。`npm.cmd run check:data` 407/407、`node scripts/check-targeted-ui.mjs --thumbnail-only http://127.0.0.1:5174/` 14/14、Pages base path production build成功。ユーザー実行の全UI回帰は`app/update2-ui-final2.log`で909/909 PASS、NG 0（今回再実行なし）。Android実機15/15 PASSは今回の表示改善前のユーザー報告であり、改善後の実機再確認は未実施。
+- [ ] STEP3: 表示改善の限定検証と公開反映確認済み。`npm.cmd run check:data` 407/407、`node scripts/check-targeted-ui.mjs --thumbnail-only http://127.0.0.1:5174/` 14/14、Pages base path production build成功。ユーザー実行の全UI回帰は`app/update2-ui-final2.log`で909/909 PASS、NG 0（今回再実行なし）。Android実機15/15 PASSは今回の表示改善前のユーザー報告であり、改善後の実機再確認は未実施。
 - 全UI回帰前に、schema v2保存に必要なgroup/algorithm thumbnailを既存localStorage fixtureへ追加し、schema version期待値を`SCHEMA_VERSION`へ合わせた。STEP5-5は表示モード切替で製品が並び替えを解除する仕様に合わせ、テストで再有効化してハンドルと完了状態を検証する。単独runner案は`EXPECTED_FACES`のscopeを壊したため全撤回し、既存suiteの全検証を維持した状態で909/909を確認。検証条件の削除・skip・緩和なし。schema v1の読み込みmigrationとbackup互換テストは維持。
 - 公開URLではrelease commitのbuild hash一致、thumbnail表示・group標準/手順個別設定の保存、一覧から3D再生への遷移と実描画を確認。公開PWA suite 7/7 PASS（44資産precache、offline reload/data保持、offline manual preview/player）。`--thumbnail-only`をPages subpathへ直接向けた実行は、runner内の`/src/ui/nav-guard.js`絶対importで停止したため、隔離UI browserで表示・編集・再生を別途確認した。
 - 今回の表示改善後に`npm.cmd run check:data` 407/407、thumbnail重点UI 14/14、Pages base path production build成功（500kB超chunk警告のみ）。全UI回帰は依頼により省略。schema v2、内部54色、backup/restore、簡易/詳細表示、初期状態・3D再生の製品ロジックは変更していない。
-- Android実機15/15 PASSは改善前の版に対するユーザー報告。改善後の実機再確認は未実施。再公開後のPages/Actions結果をSTEP3へ追記する。
+- Android実機15/15 PASSは改善前の版に対するユーザー報告。改善後の実機再確認は未実施。commit `800ee31` のActions run `53270152818` は全工程成功。Pages HTTP 200、公開HTMLのmain asset `assets/index-Dlo4J2BA.js` はlocal production buildと一致。
 
 ## 方針
 HTML/CSS/JavaScriptを基本とし、必要に応じnpmとビルドツールを採用する。技術構成・再利用コード・ファイル構成案・注意事項は TECHNICAL_DESIGN.md を参照する（承認までは案）。各段階でテスト結果、未解決事項、変更ファイルを記録し、確認後にGitコミットする。未実施テストを成功扱いしない。
